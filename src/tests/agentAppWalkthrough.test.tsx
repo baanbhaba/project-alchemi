@@ -87,7 +87,7 @@ describe("ALCHEMI — Agent App Walkthrough & Functional Verification", () => {
 
     // Verify redirected to login screen with brand heading & credentials prompt
     expect(screen.getByRole("heading", { name: "ALCHEMI" })).toBeInTheDocument();
-    expect(screen.getByText(/Access Platform/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sign in to workspace/i)).toBeInTheDocument();
     expect(document.getElementById("login-submit")).toBeInTheDocument();
 
     // Verify default theme is Light Mode
@@ -147,7 +147,7 @@ describe("ALCHEMI — Agent App Walkthrough & Functional Verification", () => {
     );
 
     // Verify Dashboard banner & header render
-    expect(screen.getByText(/Enterprise Migration Intelligence/i)).toBeInTheDocument();
+    expect(screen.getByText(/Migration Projects/i)).toBeInTheDocument();
 
     // Agent executes project creation
     const newProject = await createProject({
@@ -257,7 +257,7 @@ describe("ALCHEMI — Agent App Walkthrough & Functional Verification", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Blueprint Human Review/i)).toBeInTheDocument();
+      expect(screen.getByText(/Blueprint Review/i)).toBeInTheDocument();
     });
 
     // Check step items render
@@ -290,8 +290,8 @@ describe("ALCHEMI — Agent App Walkthrough & Functional Verification", () => {
 
     const generatedRust = generateRustCodeFromJava(sampleJavaController, "step-1");
     expect(generatedRust).toContain("use axum");
-    expect(generatedRust).toContain("OrderControllerPayload");
-    expect(generatedRust).toContain("handle_ordercontroller_process");
+    expect(generatedRust).toContain("pub struct OrderController");
+    expect(generatedRust).toContain("handle_create_order");
     expect(generatedRust).toContain("Router::new()");
   });
 
@@ -349,7 +349,7 @@ describe("ALCHEMI — Agent App Walkthrough & Functional Verification", () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
-    expect(screen.getByText(/API Configuration/i)).toBeInTheDocument();
+    expect(screen.getByText(/Developer API Sandbox/i)).toBeInTheDocument();
     unmountSettings();
 
     // Integrations Page

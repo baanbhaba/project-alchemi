@@ -2,8 +2,7 @@
   "name": "project-alchemi",
   "private": true,
   "version": "1.0.0",
-  "description": "ALCHEMI — Automated Legacy Code Transformation Engine (Java to Rust)",
-  "homepage": "https://acme.com/alchemi",
+  "description": "ALCHEMI — Desktop Automated Legacy Code Transformation Engine (Java to Rust)",
   "author": {
     "name": "ALCHEMI Team",
     "email": "dev@alchemi.ai"
@@ -17,7 +16,6 @@
     "dev": "vite",
     "postinstall": "prisma generate",
     "build": "prisma generate && tsc -b && vite build",
-    "vercel-build": "(node scripts/ensure-migrations.mjs || true) && npx prisma generate && tsc -b && vite build",
     "db:seed": "node prisma/seed.mjs",
     "db:reset": "prisma migrate reset --force && node prisma/seed.mjs",
     "test": "vitest run",
@@ -35,7 +33,6 @@
     "@tanstack/react-query": "^5.101.4",
     "@types/jszip": "^3.4.0",
     "@types/pg": "^8.20.4",
-    "@vercel/analytics": "^2.0.1",
     "clsx": "^2.1.1",
     "framer-motion": "^13.1.0",
     "gifuct-js": "^2.1.2",
@@ -60,7 +57,6 @@
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
-    "@vercel/node": "^5.9.5",
     "@vitejs/plugin-react": "^6.0.4",
     "concurrently": "^9.2.0",
     "cross-env": "^7.0.3",

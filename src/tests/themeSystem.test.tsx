@@ -67,7 +67,7 @@ describe("Theme System & Light Mode Default Verification", () => {
 
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(screen.getByText("ALCHEMI")).toBeInTheDocument();
-    expect(screen.getByText(/Access Platform/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sign in to workspace/i)).toBeInTheDocument();
     
     // Theme toggle button on login page should exist and have accessible label
     const toggleBtn = screen.getByRole("button", { name: /switch to dark mode/i });

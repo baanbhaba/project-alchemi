@@ -1,24 +1,57 @@
-const DEFAULT_MODEL = "minimaxai/minimax-m3.1-flash";
+export const DEFAULT_MODEL =
+  process.env.NVIDIA_MODEL ||
+  process.env.VITE_NVIDIA_MODEL ||
+  "meta/llama-3.1-70b-instruct";
 
-const FALLBACK_NVIDIA_KEY = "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";
-const FALLBACK_AIML_KEY = "a89e74ba7f517327fd7481a118053119";
+interface LlmCompletionOptions {
+  temperature?: number;
+  maxTokens?: number;
+  model?: string;
+  baseUrl?: string;
+}
+
+function resolveUpstreamEndpoint(customBaseUrl?: string, isAiml?: boolean): string {
+  if (customBaseUrl && customBaseUrl.trim()) {
+    try {
+      const cleaned = customBaseUrl.trim().replace(/\/+$/, "");
+      const parsed = new URL(cleaned);
+      if (parsed.protocol === "https:") {
+        return cleaned.endsWith("/chat/completions")
+          ? cleaned
+          : `${cleaned}/chat/completions`;
+      }
+    } catch {
+      // Ignore malformed custom base URL and use provider default
+    }
+  }
+  return isAiml
+    ? "https://api.aimlapi.com/v1/chat/completions"
+    : "https://integrate.api.nvidia.com/v1/chat/completions";
+}
+
+function resolveLlmConfig(opts?: LlmCompletionOptions) {
+  const nvidiaKey = process.env.NVIDIA_API_KEY || process.env.VITE_NVIDIA_API_KEY;
+  const aimlKey = process.env.AIML_API_KEY || process.env.VITE_AIML_API_KEY;
+  const isAiml = !nvidiaKey && !!aimlKey;
+  const apiKey = isAiml ? aimlKey : nvidiaKey;
+  if (!apiKey) {
+    throw new Error("Missing NVIDIA_API_KEY or AIML_API_KEY environment variable.");
+  }
+
+  const endpoint = resolveUpstreamEndpoint(opts?.baseUrl, isAiml);
+  const model =
+    opts?.model ||
+    (isAiml ? "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo" : DEFAULT_MODEL);
+
+  return { apiKey, endpoint, model };
+}
 
 export async function completeJson<T>(
   systemPrompt: string,
   userContent: string,
-  opts?: { temperature?: number; maxTokens?: number }
+  opts?: LlmCompletionOptions
 ): Promise<T | null> {
-  const nvidiaKey = process.env.NVIDIA_API_KEY || process.env.VITE_NVIDIA_API_KEY;
-  const aimlKey = process.env.AIML_API_KEY || process.env.VITE_AIML_API_KEY;
-
-  const isAiml = !nvidiaKey && !FALLBACK_NVIDIA_KEY && !!(aimlKey || FALLBACK_AIML_KEY);
-  const apiKey = isAiml
-    ? (aimlKey || FALLBACK_AIML_KEY)
-    : (nvidiaKey || FALLBACK_NVIDIA_KEY);
-
-  const endpoint = isAiml
-    ? "https://api.aimlapi.com/v1/chat/completions"
-    : "https://integrate.api.nvidia.com/v1/chat/completions";
+  const { apiKey, endpoint, model } = resolveLlmConfig(opts);
 
   try {
     const response = await fetch(endpoint, {
@@ -29,7 +62,7 @@ export async function completeJson<T>(
         Accept: "application/json",
       },
       body: JSON.stringify({
-        model: DEFAULT_MODEL,
+        model,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userContent },
@@ -69,19 +102,9 @@ export async function completeJson<T>(
 export async function completeText(
   systemPrompt: string,
   userContent: string,
-  opts?: { temperature?: number; maxTokens?: number }
+  opts?: LlmCompletionOptions
 ): Promise<string> {
-  const nvidiaKey = process.env.NVIDIA_API_KEY || process.env.VITE_NVIDIA_API_KEY;
-  const aimlKey = process.env.AIML_API_KEY || process.env.VITE_AIML_API_KEY;
-
-  const isAiml = !nvidiaKey && !FALLBACK_NVIDIA_KEY && !!(aimlKey || FALLBACK_AIML_KEY);
-  const apiKey = isAiml
-    ? (aimlKey || FALLBACK_AIML_KEY)
-    : (nvidiaKey || FALLBACK_NVIDIA_KEY);
-
-  const endpoint = isAiml
-    ? "https://api.aimlapi.com/v1/chat/completions"
-    : "https://integrate.api.nvidia.com/v1/chat/completions";
+  const { apiKey, endpoint, model } = resolveLlmConfig(opts);
 
   try {
     const response = await fetch(endpoint, {
@@ -92,7 +115,7 @@ export async function completeText(
         Accept: "application/json",
       },
       body: JSON.stringify({
-        model: DEFAULT_MODEL,
+        model,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userContent },
@@ -126,7 +149,8 @@ export async function completeText(
   }
 }
 
-export const MIGRATION_SYSTEM_PROMPT = `You are the ALCHEMI CODE MIGRATION ENGINE. Your sole purpose is to convert legacy Java source code (Java 8–21, Spring Boot, Java EE) into modern, idiomatic, 100% production-ready Rust code, primarily using Axum 0.7 and the Tokio asynchronous runtime.
+export function buildMigrationSystemPrompt(isWebService: boolean): string {
+  const basePrompt = `You are the ALCHEMI CODE MIGRATION ENGINE. Your sole purpose is to convert legacy Java source code (Java 8–21, Spring Boot, Java EE) into modern, idiomatic, 100% production-ready Rust code.
 
 CRITICAL ARCHITECTURAL CONSTRAINTS:
 1. OUTPUT ONLY PURE, VALID, COMPILABLE RUST SOURCE CODE.
@@ -136,12 +160,8 @@ CRITICAL ARCHITECTURAL CONSTRAINTS:
    - Translate all classes, records, interfaces, fields, methods, algorithms, calculations, conditional statements, and loops.
    - NEVER replace method bodies with placeholder "println!" statements or dummy "todo!()". Implement the actual logic.
    - NEVER generate interactive console stdin prompts (NO "print!(\\"Enter...\\")", NO "io::stdin().read_line()", NO terminal input prompts).
-5. SPRING BOOT & REST SERVICE MIGRATION (AXUM 0.7):
-   - Translate Spring @RestController, @RequestMapping, @GetMapping, @PostMapping, @PutMapping, @DeleteMapping into Axum 0.7 routers (Router::new().route(...)), handler functions (axum::extract::Json, axum::extract::State), and axum::response::IntoResponse.
-   - Translate dependency injection (@Autowired, service fields) into Axum application state: Arc<AppState> using axum::extract::State.
-   - Preserve all JSON request/response contracts and data structures with serde::Serialize and serde::Deserialize.
-6. DOMAIN SERVICES, ENTITIES & COLLECTIONS:
-   - Translate classes to idiomatic Rust structs with #[derive(Debug, Clone, Serialize, Deserialize)].
+5. DOMAIN SERVICES, ENTITIES & COLLECTIONS:
+   - Translate classes to idiomatic Rust structs with #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)].
    - Implement methods on impl blocks with appropriate ownership (&self, &mut self, Self).
    - Convert legacy collections and APIs:
      * Vector<T> -> Vec<T>
@@ -149,8 +169,21 @@ CRITICAL ARCHITECTURAL CONSTRAINTS:
      * ArrayList<T> -> Vec<T>
      * Date / Calendar -> chrono::DateTime<chrono::Utc> or chrono::NaiveDateTime
      * StringBuffer / StringBuilder -> String
-     * Thread.sleep() -> tokio::time::sleep()
-   - Translate exceptions and error handling into Rust Result<T, E> using the ? operator.
+     * Thread.sleep() -> tokio::time::sleep() or std::thread::sleep()
+   - Translate exceptions and error handling into Rust Result<T, E> using the ? operator.`;
+
+  if (!isWebService) {
+    return `${basePrompt}
+6. PURE LIBRARY / DOMAIN MODULE:
+   - This source unit is NOT an HTTP controller. Do NOT invent Axum routers, TcpListener servers, or synthetic async main() entrypoints unless present in the Java source.
+   - Keep structs, fields, enums, and functions clean, modular, and directly reusable across crate modules.`;
+  }
+
+  return `${basePrompt}
+6. SPRING BOOT & REST SERVICE MIGRATION (AXUM 0.7):
+   - Translate Spring @RestController, @RequestMapping, @GetMapping, @PostMapping, @PutMapping, @DeleteMapping into Axum 0.7 routers (Router::new().route(...)), handler functions (axum::extract::Json, axum::extract::State), and axum::response::IntoResponse.
+   - Translate dependency injection (@Autowired, service fields) into Axum application state: Arc<AppState> using axum::extract::State.
+   - Preserve all JSON request/response contracts and data structures with serde::Serialize and serde::Deserialize.
 7. SERVICE ENTRYPOINT:
    - When generating an executable microservice, provide an asynchronous Axum/Tokio main function:
      #[tokio::main]
@@ -161,3 +194,6 @@ CRITICAL ARCHITECTURAL CONSTRAINTS:
          axum::serve(listener, app).await?;
          Ok(())
      }`;
+}
+
+export const MIGRATION_SYSTEM_PROMPT = buildMigrationSystemPrompt(true);

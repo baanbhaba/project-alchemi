@@ -23,21 +23,21 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseStyles =
-    "inline-flex items-center justify-center font-mono font-bold transition-all duration-150 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500/50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none select-none active:scale-[0.98]";
+    "inline-flex items-center justify-center font-sans font-semibold transition-all duration-150 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-400/50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none select-none active:scale-[0.98]";
 
   const variantStyles = {
     primary:
-      "bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black border border-amber-400/40 shadow-xs hover:shadow-amber-500/20",
+      "bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 border border-slate-900 dark:border-slate-100 shadow-xs",
     amber:
-      "bg-amber-500 hover:bg-amber-400 text-black border border-amber-400/50 shadow-xs hover:shadow-amber-500/25",
+      "bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-600 shadow-xs",
     secondary:
-      "bg-zinc-900 hover:bg-zinc-800 text-zinc-100 border border-zinc-700 hover:border-amber-500/50 shadow-xs",
+      "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 hover:border-slate-600 shadow-xs",
     outline:
-      "bg-transparent hover:bg-zinc-800/60 text-zinc-300 hover:text-zinc-100 border border-zinc-700 hover:border-zinc-500",
+      "bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500",
     danger:
-      "bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 hover:border-red-500/60",
+      "bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:border-rose-500/60",
     ghost:
-      "bg-transparent hover:bg-zinc-800/50 text-zinc-400 hover:text-zinc-100 border border-transparent",
+      "bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800/50 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 border border-transparent",
   }[variant];
 
   const sizeStyles = {

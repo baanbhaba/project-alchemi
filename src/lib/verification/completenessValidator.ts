@@ -1,4 +1,6 @@
 import type { VerificationIssue, VerificationResult } from "../../types/contracts";
+import { parseJavaSource } from "../transpiler/parser";
+import { toSnakeCase } from "../transpiler/semantic";
 
 export function validateMigrationCompleteness(
   javaCode: string,
@@ -8,17 +10,31 @@ export function validateMigrationCompleteness(
   const startTime = Date.now();
   const issues: VerificationIssue[] = [];
 
-  // Extract Java Classes and Interfaces
-  const javaClassMatches = [...javaCode.matchAll(/(?:public\s+)?(?:class|interface|record|enum)\s+([A-Za-z0-9_]+)/g)];
-  const javaClasses = javaClassMatches.map((m) => m[1]);
+  // Extract Java Classes and Methods via AST parser (fallback to regex on partial snippets)
+  let javaClasses: string[] = [];
+  let javaMethods: string[] = [];
+  try {
+    const unit = parseJavaSource(javaCode);
+    for (const cls of unit.classes) {
+      javaClasses.push(cls.name);
+      for (const m of cls.methods) {
+        javaMethods.push(m.name);
+      }
+    }
+  } catch {}
 
-  // Extract Java Methods
-  const javaMethodMatches = [
-    ...javaCode.matchAll(/(?:public|protected|private|static|\s)+[\w<>\[\]]+\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)\s*(?:throws\s+[\w,\s]+)?\s*\{/g),
-  ];
-  const javaMethods = javaMethodMatches
-    .map((m) => m[1])
-    .filter((name) => !["if", "while", "for", "switch", "catch"].includes(name));
+  if (javaClasses.length === 0) {
+    const javaClassMatches = [...javaCode.matchAll(/(?:public\s+)?(?:class|interface|record|enum)\s+([A-Za-z0-9_]+)/g)];
+    javaClasses = javaClassMatches.map((m) => m[1]);
+  }
+  if (javaMethods.length === 0) {
+    const javaMethodMatches = [
+      ...javaCode.matchAll(/(?:public|protected|private|static|\s)+[\w<>[\]]+\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)\s*(?:throws\s+[\w,\s]+)?\s*\{/g),
+    ];
+    javaMethods = javaMethodMatches
+      .map((m) => m[1])
+      .filter((name) => !["if", "while", "for", "switch", "catch"].includes(name));
+  }
 
   // Extract Rust Structs / Enums
   const rustStructMatches = [...rustCode.matchAll(/(?:pub\s+)?(?:struct|enum)\s+([A-Za-z0-9_]+)/g)];
@@ -85,10 +101,11 @@ export function validateMigrationCompleteness(
   // Calculate Method Parity
   let methodsMigrated = 0;
   for (const jm of javaMethods) {
+    const snakeJm = toSnakeCase(jm).toLowerCase().replace(/_/g, "");
     const normJm = jm.toLowerCase().replace(/_/g, "");
     const found = rustFunctions.some((rf) => {
       const normRf = rf.toLowerCase().replace(/_/g, "");
-      return normRf === normJm || normRf.includes(normJm) || normJm.includes(normRf);
+      return normRf === snakeJm || normRf === normJm || normRf.includes(normJm) || normJm.includes(normRf);
     });
     if (found) {
       methodsMigrated++;
@@ -123,10 +140,14 @@ export function validateMigrationCompleteness(
     status = "warning";
   }
 
+  const dynamicConfidence = Number(
+    Math.max(0.45, Math.min(0.96, 0.5 + (completenessPercentage / 100) * 0.45 - unimplementedCount * 0.05 - todoCount * 0.05)).toFixed(2)
+  );
+
   return {
     agent: "migration_completeness",
     status,
-    confidence: 0.95,
+    confidence: dynamicConfidence,
     issues,
     metrics: {
       classes_total: javaClasses.length,

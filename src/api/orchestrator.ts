@@ -45,18 +45,29 @@ export interface UnifiedMigrationOptions {
 }
 
 export function detectFramework(javaSource: string): { detected: string; target: string } {
+  const isSpring = /@(?:SpringBootApplication|RestController|Controller|RequestMapping|GetMapping|PostMapping)\b/.test(
+    javaSource
+  );
+  const isServlet = /javax\.servlet|jakarta\.servlet|\bHttpServlet\b/.test(javaSource);
+  const isCli = /\bstatic\s+void\s+main\b/.test(javaSource);
+
   let detected = "Java Standard Edition";
-  if (javaSource.includes("@SpringBootApplication") || javaSource.includes("@RestController") || javaSource.includes("@Service")) {
-    detected = "Spring Boot 3.x / Web MVC";
-  } else if (javaSource.includes("javax.servlet") || javaSource.includes("jakarta.servlet") || javaSource.includes("HttpServlet")) {
+  let target = "Rust Library Crate (Native)";
+
+  if (isSpring) {
+    detected = "Spring Boot / Web MVC";
+    target = "Rust Axum 0.7 / Tokio Runtime";
+  } else if (isServlet) {
     detected = "Java EE / Servlet API";
-  } else if (javaSource.includes("static void main")) {
+    target = "Rust Axum 0.7 / Tokio Runtime";
+  } else if (isCli) {
     detected = "Java CLI / Core Application";
+    target = "Rust Binary / Native Crate";
   }
 
   return {
     detected,
-    target: "Rust Axum 0.7 / Tokio Runtime",
+    target,
   };
 }
 

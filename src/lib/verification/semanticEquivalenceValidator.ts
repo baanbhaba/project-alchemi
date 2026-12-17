@@ -1,4 +1,6 @@
 import type { VerificationIssue, VerificationResult } from "../../types/contracts";
+import type { JavaExpr, JavaMethodDecl, JavaStmt } from "../transpiler/ast";
+import { parseJavaSource } from "../transpiler/parser";
 
 interface ExtractedMethod {
   name: string;
@@ -12,10 +14,187 @@ interface ExtractedMethod {
   collectionMutationTarget?: string;
 }
 
+const COLLECTION_MUTATION_METHODS = new Set([
+  "add",
+  "put",
+  "push",
+  "set",
+  "remove",
+  "clear",
+  "addAll",
+]);
+
+function extractTargetName(expr: JavaExpr): string | undefined {
+  if (expr.kind === "ident") return expr.name;
+  if (expr.kind === "member") return expr.property;
+  return undefined;
+}
+
+function inspectJavaExpr(
+  expr: JavaExpr | undefined,
+  flags: {
+    hasCollectionMutation: boolean;
+    hasLoop: boolean;
+    hasConditionals: boolean;
+    collectionMutationTarget?: string;
+  }
+) {
+  if (!expr) return;
+  switch (expr.kind) {
+    case "call": {
+      if (expr.callee.kind === "member") {
+        const prop = expr.callee.property;
+        if (COLLECTION_MUTATION_METHODS.has(prop)) {
+          flags.hasCollectionMutation = true;
+          if (!flags.collectionMutationTarget) {
+            flags.collectionMutationTarget = extractTargetName(expr.callee.object);
+          }
+        }
+        if (prop === "forEach" || prop === "stream") {
+          flags.hasLoop = true;
+        }
+      }
+      inspectJavaExpr(expr.callee, flags);
+      expr.args.forEach((arg) => inspectJavaExpr(arg, flags));
+      break;
+    }
+    case "member":
+      inspectJavaExpr(expr.object, flags);
+      break;
+    case "index":
+      inspectJavaExpr(expr.object, flags);
+      inspectJavaExpr(expr.index, flags);
+      break;
+    case "new":
+      expr.args.forEach((arg) => inspectJavaExpr(arg, flags));
+      inspectJavaExpr(expr.arraySize, flags);
+      break;
+    case "cast":
+    case "unary":
+      inspectJavaExpr(expr.kind === "cast" ? expr.expr : expr.operand, flags);
+      break;
+    case "binary":
+    case "assign":
+      inspectJavaExpr(expr.kind === "binary" ? expr.left : expr.target, flags);
+      inspectJavaExpr(expr.kind === "binary" ? expr.right : expr.value, flags);
+      break;
+    case "ternary":
+      flags.hasConditionals = true;
+      inspectJavaExpr(expr.condition, flags);
+      inspectJavaExpr(expr.thenExpr, flags);
+      inspectJavaExpr(expr.elseExpr, flags);
+      break;
+  }
+}
+
+function inspectJavaStmts(
+  stmts: JavaStmt[],
+  flags: {
+    hasCollectionMutation: boolean;
+    hasLoop: boolean;
+    hasConditionals: boolean;
+    hasExceptions: boolean;
+    hasReturn: boolean;
+    collectionMutationTarget?: string;
+  }
+) {
+  for (const stmt of stmts) {
+    switch (stmt.kind) {
+      case "block":
+        inspectJavaStmts(stmt.statements, flags);
+        break;
+      case "var_decl":
+        inspectJavaExpr(stmt.initializer, flags);
+        break;
+      case "return":
+        if (stmt.value) {
+          flags.hasReturn = true;
+          inspectJavaExpr(stmt.value, flags);
+        }
+        break;
+      case "if":
+        flags.hasConditionals = true;
+        inspectJavaExpr(stmt.condition, flags);
+        inspectJavaStmts([stmt.thenBranch], flags);
+        if (stmt.elseBranch) inspectJavaStmts([stmt.elseBranch], flags);
+        break;
+      case "for_each":
+        flags.hasLoop = true;
+        inspectJavaExpr(stmt.iterable, flags);
+        inspectJavaStmts([stmt.body], flags);
+        break;
+      case "for_range":
+        flags.hasLoop = true;
+        if (stmt.init) inspectJavaStmts([stmt.init], flags);
+        inspectJavaExpr(stmt.condition, flags);
+        inspectJavaExpr(stmt.update, flags);
+        inspectJavaStmts([stmt.body], flags);
+        break;
+      case "while":
+        flags.hasLoop = true;
+        inspectJavaExpr(stmt.condition, flags);
+        inspectJavaStmts([stmt.body], flags);
+        break;
+      case "try":
+        flags.hasExceptions = true;
+        inspectJavaStmts([stmt.tryBlock], flags);
+        for (const c of stmt.catches) {
+          inspectJavaStmts([c.body], flags);
+        }
+        if (stmt.finallyBlock) inspectJavaStmts([stmt.finallyBlock], flags);
+        break;
+      case "throw":
+        flags.hasExceptions = true;
+        inspectJavaExpr(stmt.expr, flags);
+        break;
+      case "expr":
+        inspectJavaExpr(stmt.expr, flags);
+        break;
+    }
+  }
+}
+
+function astMethodToExtracted(method: JavaMethodDecl): ExtractedMethod {
+  const flags = {
+    hasCollectionMutation: false,
+    hasLoop: false,
+    hasConditionals: false,
+    hasExceptions: method.throwsTypes.length > 0,
+    hasReturn: false,
+    collectionMutationTarget: undefined as string | undefined,
+  };
+  inspectJavaStmts(method.body, flags);
+
+  return {
+    name: method.name,
+    signature: `${method.visibility} ${method.returnType.raw} ${method.name}(${method.params
+      .map((p) => `${p.javaType.raw} ${p.name}`)
+      .join(", ")})`,
+    body: "",
+    hasCollectionMutation: flags.hasCollectionMutation,
+    hasLoop: flags.hasLoop,
+    hasConditionals: flags.hasConditionals,
+    hasExceptions: flags.hasExceptions,
+    hasReturn: flags.hasReturn,
+    collectionMutationTarget: flags.collectionMutationTarget,
+  };
+}
+
 function extractJavaMethods(javaCode: string): ExtractedMethod[] {
+  const unit = parseJavaSource(javaCode);
+  const astMethods: ExtractedMethod[] = [];
+  for (const cls of unit.classes) {
+    for (const method of cls.methods) {
+      astMethods.push(astMethodToExtracted(method));
+    }
+  }
+  if (astMethods.length > 0) {
+    return astMethods;
+  }
+
+  // Fallback for bare method snippets without an enclosing class declaration
   const methods: ExtractedMethod[] = [];
-  // Match method signature and roughly capture body
-  const methodRegex = /(?:public|protected|private|static|\s)+[\w<>\[\]]+\s+(\w+)\s*\(([^)]*)\)\s*(?:throws\s+[\w,\s]+)?\s*\{/g;
+  const methodRegex = /(?:public|protected|private|static|\s)+[\w<>[\]]+\s+(\w+)\s*\(([^)]*)\)\s*(?:throws\s+[\w,\s]+)?\s*\{/g;
   let match: RegExpExecArray | null;
 
   while ((match = methodRegex.exec(javaCode)) !== null) {
@@ -65,7 +244,7 @@ function extractJavaMethods(javaCode: string): ExtractedMethod[] {
 
 function extractRustFunctions(rustCode: string): ExtractedMethod[] {
   const functions: ExtractedMethod[] = [];
-  const fnRegex = /(?:pub\s+)?(?:async\s+)?fn\s+([a-z0-9_]+)\s*(?:<[^>]+>)?\s*\(([^)]*)\)\s*(?:->\s*[^\{]+)?\s*\{/g;
+  const fnRegex = /(?:pub\s+)?(?:async\s+)?fn\s+([a-z0-9_]+)\s*(?:<[^>]+>)?\s*\(([^)]*)\)\s*(?:->\s*[^{]+)?\s*\{/g;
   let match: RegExpExecArray | null;
 
   while ((match = fnRegex.exec(rustCode)) !== null) {
@@ -235,11 +414,14 @@ export function validateSemanticEquivalence(
     0,
     Math.min(100, Math.round(((totalMethods - methodsFailed) / totalMethods) * 100))
   );
+  const dynamicConfidence = Number(
+    Math.max(0.4, Math.min(0.95, 0.55 + (methodsPassed / totalMethods) * 0.35 - warningCount * 0.03)).toFixed(2)
+  );
 
   return {
     agent: "semantic_equivalence",
     status,
-    confidence: criticalCount > 0 ? 0.95 : 0.92,
+    confidence: dynamicConfidence,
     issues,
     metrics: {
       methods_checked: totalMethods,

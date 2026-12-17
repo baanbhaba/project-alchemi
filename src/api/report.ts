@@ -1,15 +1,20 @@
 import type { MigrationReport, CoreAudit, ImpactAudit } from "../types/contracts";
 import { MigrationReportSchema } from "../types/contracts";
 import { fetchApi } from "./client";
-import { getCoreAudit, getImpactAudit, getProjectSourceCode, generateDetailedMermaidDiagrams } from "./project";
+import { getCoreAudit, getImpactAudit, getProjectSourceCode, generateDetailedMermaidDiagrams, detectJavaStack, detectJavaDeprecatedUsages, detectJavaImpactAudit } from "./project";
 import { getBlueprint } from "./review";
 import { getTransformedCode } from "./transform";
 import { getMigrationContext } from "./orchestrator";
 import { sanitizeRustCode } from "../utils/exportRustCode";
-import { generateRustCodeFromJava } from "../server/rustGenerator";
+import { transpileJavaToRust } from "../lib/deterministicTranspiler";
+import { buildRollbackRunbook } from "../lib/rollbackPlan";
+import { validateRustSyntaxAndCompilation } from "../lib/verification/syntaxCompilationValidator";
+import { useAuthStore } from "../store/useAuthStore";
 
 export const getMigrationReport = async (projectId: string): Promise<MigrationReport> => {
-  try {
+  const isLocalMode =
+    typeof localStorage !== "undefined" ? localStorage.getItem("alchemi_local_mode") !== "false" : true;
+  if (!isLocalMode) {
     const data = await fetchApi<MigrationReport>(`/projects/${projectId}/report`);
     const parsed = MigrationReportSchema.parse(data);
 
@@ -23,7 +28,7 @@ export const getMigrationReport = async (projectId: string): Promise<MigrationRe
       const accumulatedCode = getTransformedCode(projectId, sId);
       let rustCode = entry.rust_code;
       if (!rustCode || rustCode.trim().length === 0 || rustCode.includes("Click 'Transform Step'")) {
-        rustCode = accumulatedCode.trim() || ctxRust.trim() || generateRustCodeFromJava(entry.java_code || Object.values(srcMap)[0] || "");
+        rustCode = accumulatedCode.trim() || ctxRust.trim() || transpileJavaToRust(entry.java_code || Object.values(srcMap)[0] || "", entry.unit);
       }
       if (rustCode !== entry.rust_code) {
         const javaLines = (entry.java_code || "").split("\n");
@@ -41,9 +46,9 @@ export const getMigrationReport = async (projectId: string): Promise<MigrationRe
     });
 
     return parsed;
-  } catch {
-    console.warn(`[MOCK_FALLBACK] Backend /projects/${projectId}/report endpoint unavailable; building synced report from domain APIs.`);
+  }
 
+  {
     let coreAudit: CoreAudit | null = null;
     let impactAudit: ImpactAudit | null = null;
 
@@ -64,24 +69,28 @@ export const getMigrationReport = async (projectId: string): Promise<MigrationRe
     const codeFiles = Object.keys(srcMap);
     const projName = codeFiles[0] ? codeFiles[0].split("/").pop() || projectId : projectId;
 
+    let liveCargoResult: { success?: boolean; tests?: Array<{ name?: string; status?: string }> } | null = null;
+    if (typeof sessionStorage !== "undefined") {
+      try {
+        const rawCargo = sessionStorage.getItem(`ema_cargo_result_${projectId}`);
+        if (rawCargo) liveCargoResult = JSON.parse(rawCargo);
+      } catch {}
+    }
+
     const firstFileCode = Object.values(srcMap)[0] || "";
+    const firstFileName = codeFiles[0] || `${projName}.java`;
+    const deprecatedUsages = detectJavaDeprecatedUsages(firstFileCode, firstFileName);
+    const detectedStack = detectJavaStack(firstFileCode);
     const finalCoreAudit: CoreAudit = coreAudit || {
-      architecture_summary: `Architecture Audit for Project '${projName}'`,
-      detected_stack: [{ technology: "Java", version: "8", status: "deprecated" }],
-      deprecated_usages: [],
-      dependency_graph: { nodes: [projName], edges: [] },
-      diagrams: generateDetailedMermaidDiagrams(firstFileCode, projName),
-      confidence: 0.95,
+      architecture_summary: `Static AST audit for '${projName}' (${detectedStack.map((s) => s.technology).join(", ") || "Java"} · ${deprecatedUsages.length} legacy pattern(s)).`,
+      detected_stack: detectedStack,
+      deprecated_usages: deprecatedUsages,
+      dependency_graph: { nodes: codeFiles.length > 0 ? codeFiles : [projName], edges: [] },
+      diagrams: generateDetailedMermaidDiagrams(codeFiles.length > 0 ? srcMap : firstFileCode, projName),
+      confidence: Math.max(0.55, Number((0.96 - deprecatedUsages.length * 0.03).toFixed(2))),
     };
 
-    const finalImpactAudit: ImpactAudit = impactAudit || {
-      api_surface: [{ endpoint_or_interface: projName, consumers: ["Client Applications"], breaking_change_risk: "low" }],
-      database_impacts: [{ component: "Database Layer", risk: "low", notes: "Compatibility verified for SQLx / Axum connection pool" }],
-      config_impacts: [{ file: "application.properties", risk: "low", notes: "Migrated to Cargo.toml and environment variables" }],
-      dependency_risks: [],
-      blast_radius: [{ change: "Codebase Modernization", affected_files: blueprint.steps.map((s) => s.file_or_module), severity: "low" }],
-      confidence: 0.92,
-    };
+    const finalImpactAudit: ImpactAudit = impactAudit || detectJavaImpactAudit(codeFiles.length > 0 ? srcMap : firstFileCode, firstFileName);
 
     const reportEntries = blueprint.steps.map((s) => {
       const rawJava = srcMap[s.file_or_module] || Object.values(srcMap)[0] || `public class ${s.file_or_module.replace(/[^a-zA-Z0-9]/g, "")} {}`;
@@ -103,7 +112,7 @@ export const getMigrationReport = async (projectId: string): Promise<MigrationRe
         : "";
 
       if (!rustCode || rustCode.trim().length === 0 || rustCode.includes("Click 'Transform Step'")) {
-        rustCode = generateRustCodeFromJava(rawJava);
+        rustCode = transpileJavaToRust(rawJava, s.file_or_module);
       }
 
       const javaLines = rawJava.split("\n");
@@ -116,6 +125,34 @@ export const getMigrationReport = async (projectId: string): Promise<MigrationRe
       const diffHeader = `--- a/${s.file_or_module}\n+++ b/${targetFile}\n@@ -1,${javaLines.length} +1,${rustLines.length} @@\n`;
       const diffBody = javaLines.map((l) => `- ${l}`).join("\n") + "\n" + rustLines.map((l) => `+ ${l}`).join("\n");
 
+      const syntaxRes = validateRustSyntaxAndCompilation(rustCode, { fileName: targetFile });
+      const syntaxOk = syntaxRes.status !== "failed";
+      const hasStubOrUnsafe = /\b(?:todo|unimplemented)!\s*\(|\bunsafe\b/.test(rustCode);
+      const realIssues = syntaxRes.issues.map((iss) => `[${iss.severity}] ${iss.description}`);
+      if (s.status === "rejected") {
+        realIssues.unshift(`Rejected: ${s.rejection_reason || "Requires code revision"}`);
+      }
+
+      const currentUser = useAuthStore.getState().username || "Reviewer";
+      const hasLiveCargo = liveCargoResult !== null && typeof liveCargoResult.success === "boolean";
+      const checksTotal = hasLiveCargo ? 3 : 2;
+      const checksPassed =
+        (syntaxOk ? 1 : 0) +
+        (!hasStubOrUnsafe ? 1 : 0) +
+        (hasLiveCargo ? (liveCargoResult?.success ? 1 : 0) : 0);
+
+      const approvalTag =
+        s.status === "approved"
+          ? `approved by ${currentUser}`
+          : s.status === "rejected"
+          ? `rejected (${s.rejection_reason || "needs revision"})`
+          : "blueprint review pending";
+
+      const buildPassed =
+        syntaxOk &&
+        s.status !== "rejected" &&
+        (!hasLiveCargo || liveCargoResult?.success === true);
+
       return {
         unit: s.file_or_module,
         diff: `${diffHeader}${diffBody}`,
@@ -123,40 +160,34 @@ export const getMigrationReport = async (projectId: string): Promise<MigrationRe
         rust_code: rustCode,
         validation: {
           unit: s.file_or_module,
-          build_status: (s.status === "approved" ? "pass" : s.status === "rejected" ? "fail" : "pass") as "pass" | "fail",
-          tests_run: 10,
-          tests_passed: s.status === "approved" ? 10 : s.status === "rejected" ? 0 : 8,
-          lint_issues: s.status === "rejected" ? [`Rejected: ${s.rejection_reason || "Requires code revision"}`] : [],
-          coverage_note: s.status === "approved"
-            ? "100% Rust Axum Sandbox unit & integration test coverage verified"
-            : s.status === "rejected"
-            ? `Rejected: ${s.rejection_reason || "Requires revision"}`
-            : "Pending final review",
+          build_status: (buildPassed ? "pass" : "fail") as "pass" | "fail",
+          tests_run: checksTotal,
+          tests_passed: checksPassed,
+          lint_issues: realIssues,
+          coverage_note: hasLiveCargo
+            ? liveCargoResult?.success
+              ? `Live Cargo verified + static checks clean; ${approvalTag}`
+              : `Live Cargo check/test reported failures; ${approvalTag}`
+            : `${syntaxOk ? "Static syntax & zero-stub checks passed" : "Static syntax issues found"}; ${approvalTag}`,
         },
-        approved_by: s.status === "approved"
-          ? "Lead Architect (Human Review)"
-          : s.status === "rejected"
-          ? "Reviewer Rejected"
-          : "Pending Review",
+        approved_by:
+          s.status === "approved"
+            ? currentUser
+            : s.status === "rejected"
+            ? "Rejected"
+            : "Pending Review",
         approved_at: new Date().toISOString(),
       };
     });
 
-    const dbImpactNotes = ((finalImpactAudit.database_impacts || []) as any[])
-      .map((d: any) => `- Database: ${d.component || "DB Layer"} (${d.notes || "Schema migration verified"})`)
-      .join("\n");
-
-    const configImpactNotes = ((finalImpactAudit.config_impacts || []) as any[])
-      .map((c: any) => `- Config: ${c.file || c.component || "App Config"} (${c.notes || "Environment parameters updated"})`)
-      .join("\n");
-
-    const rollbackPlan = `# Automatic Rollback Plan for Project: ${projName}
-1. Revert git commit hash to pre-migration baseline for project '${projName}'
-2. Re-enable legacy service routing in API Gateway / Reverse Proxy
-3. Database & Config Reversion:
-${dbImpactNotes || "- Revert database schema migrations using SQLx / Liquibase"}
-${configImpactNotes || "- Restore application.properties / application.yml configurations"}
-4. Flush cache services and run target health check verification script`;
+    const rollbackPlan = buildRollbackRunbook({
+      projectId,
+      projectName: projName,
+      entries: reportEntries,
+      databaseImpacts: (finalImpactAudit.database_impacts || []) as any[],
+      configImpacts: (finalImpactAudit.config_impacts || []) as any[],
+      cargoVerified: Boolean(liveCargoResult?.success),
+    });
 
     const report: MigrationReport = {
       project_id: projectId,

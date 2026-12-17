@@ -13,45 +13,50 @@ export const ValidationBadge: React.FC<ValidationBadgeProps> = ({ validation }) 
 
   if (isNoCoverage) {
     return (
-      <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded space-y-1 text-xs text-amber-800 dark:text-amber-300 font-mono">
-        <div className="flex items-center space-x-1.5 font-bold text-amber-900 dark:text-amber-200">
-          <TriangleAlert className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-          <span className="uppercase tracking-wider">
-            UNVERIFIED: No Test Coverage
-          </span>
+      <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-md flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+        <div className="flex items-center space-x-2 text-slate-800 dark:text-slate-200">
+          <TriangleAlert className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+          <span className="font-semibold">Compiled · Static Checks Only</span>
+          <span className="text-slate-500 dark:text-slate-400 font-sans">({validation.coverage_note})</span>
         </div>
-        <p className="text-[11px] text-amber-700 dark:text-amber-400 pl-5 font-sans">
-          Code compiled successfully, but zero unit tests ran ({validation.coverage_note}). Manual testing recommended.
-        </p>
+        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
+          0 UNIT TESTS
+        </span>
       </div>
     );
   }
 
   if (validation.build_status === "pass") {
+    const passPct =
+      validation.tests_run > 0
+        ? Math.round((validation.tests_passed / validation.tests_run) * 100)
+        : 0;
     return (
-      <div className="p-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded space-y-0.5 text-xs font-mono">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-1.5 font-bold text-zinc-900 dark:text-zinc-100">
-            <CircleCheckBig className="w-3.5 h-3.5 shrink-0 text-zinc-500" />
-            <span>Validation Passed ({validation.tests_passed}/{validation.tests_run} tests)</span>
-          </div>
-          <span className="text-[10px] px-1.5 py-0.2 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200">
-            100% PASS
+      <div className="px-3 py-1.5 bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/60 rounded-md flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+        <div className="flex items-center space-x-2 text-emerald-900 dark:text-emerald-200">
+          <CircleCheckBig className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <span className="font-semibold">
+            {validation.tests_passed}/{validation.tests_run} Checks Passed
+          </span>
+          <span className="text-emerald-700/80 dark:text-emerald-300/80 font-sans truncate max-w-md">
+            — {validation.coverage_note}
           </span>
         </div>
-        <p className="text-[11px] text-zinc-500 pl-5">{validation.coverage_note}</p>
+        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 font-bold tabular-nums">
+          {passPct}% PASS
+        </span>
       </div>
     );
   }
 
   return (
-    <div className="p-2.5 bg-zinc-900 border border-zinc-700 rounded space-y-1 text-xs text-zinc-100 font-mono">
-      <div className="flex items-center space-x-1.5 font-bold text-red-400">
+    <div className="px-3 py-2 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-md space-y-1 text-[11px] font-mono">
+      <div className="flex items-center space-x-2 font-semibold text-rose-800 dark:text-rose-300">
         <CircleX className="w-3.5 h-3.5 shrink-0" />
-        <span>Build / Test Suite Failed</span>
+        <span>Build / Verification Issues</span>
       </div>
       {validation.lint_issues.map((issue, idx) => (
-        <p key={idx} className="text-[11px] text-zinc-400 pl-5">
+        <p key={idx} className="text-[11px] text-rose-700 dark:text-rose-300/90 pl-5 font-sans">
           • {issue}
         </p>
       ))}

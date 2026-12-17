@@ -1,13 +1,12 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Bolt, Database, Sliders, TriangleAlert, ChevronDown, ChevronRight, Layers, ScanText, MoveRight, Network } from "lucide-react";
+import { Bolt, Database, Sliders, TriangleAlert, ChevronDown, ChevronRight, Layers, ScanText, MoveRight } from "lucide-react";
 import { getImpactAudit, getProjectDetails } from "../api/client";
 import { Card } from "../components/common/Card";
 import { Badge } from "../components/common/Badge";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { ErrorState } from "../components/common/ErrorState";
-import { TopologyGraph } from "../components/common/TopologyGraph";
 
 export const ImpactAuditPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -81,7 +80,7 @@ export const ImpactAuditPage: React.FC = () => {
               {Math.round(impact.confidence * 100)}%
             </span>
           </div>
-          <div className="w-8 h-8 rounded bg-amber-500/10 border border-amber-500/30 text-amber-500 flex items-center justify-center font-bold">
+          <div className="w-8 h-8 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 flex items-center justify-center font-bold">
             <Bolt className="w-4 h-4" />
           </div>
         </div>
@@ -201,7 +200,7 @@ export const ImpactAuditPage: React.FC = () => {
       <Card
         title={
           <div className="flex items-center space-x-2">
-            <TriangleAlert className="w-3.5 h-3.5 text-amber-500" />
+            <TriangleAlert className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300" />
             <span>Dependency Upgrade Risks</span>
           </div>
         }
@@ -241,38 +240,11 @@ export const ImpactAuditPage: React.FC = () => {
         </div>
       </Card>
 
-      {/* 4. Blast Radius Visual Topology Map */}
-      {impact.diagrams && impact.diagrams.length > 0 && (
-        <Card
-          title={
-            <div className="flex items-center space-x-2">
-              <Network className="w-3.5 h-3.5 text-amber-500" />
-              <span>Blast Radius & Risk Propagation Map</span>
-            </div>
-          }
-          subtitle="Visual flowchart and 3D topology tracing legacy bottlenecks to memory-safe Rust Axum guarantees"
-        >
-          <div className="space-y-4">
-            {impact.diagrams
-              .filter((d) => d.type === "blast_radius" || d.type === "component")
-              .slice(0, 2)
-              .map((diag, idx) => (
-                <div key={idx}>
-                  <TopologyGraph
-                    mermaidChart={diag.content}
-                    id={`impact-diag-${idx}`}
-                  />
-                </div>
-              ))}
-          </div>
-        </Card>
-      )}
-
       {/* 5. Blast Radius Section */}
       <Card
         title={
           <div className="flex items-center space-x-2">
-            <Bolt className="w-3.5 h-3.5 text-amber-500" />
+            <Bolt className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300" />
             <span>Blast Radius Summary</span>
           </div>
         }
@@ -299,7 +271,7 @@ export const ImpactAuditPage: React.FC = () => {
                       {blast.affected_files.length} files
                     </span>
                     {isExpanded ? (
-                      <ChevronDown className="w-3.5 h-3.5 text-amber-500" />
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300" />
                     ) : (
                       <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
                     )}
@@ -328,15 +300,12 @@ export const ImpactAuditPage: React.FC = () => {
       </Card>
 
       <div className="pt-6 border-t border-zinc-200 dark:border-zinc-800 flex justify-between items-center font-mono">
-        <span className="text-[10px] text-zinc-500">Step 3 of 5: Impact Audit Complete</span>
+        <span className="text-[10px] text-slate-500">Step 2 of 5: Impact Audit Complete</span>
         <button
-          onClick={() => {
-            sessionStorage.setItem("ema_unlocked_readiness", "true");
-            navigate(`/projects/${id}/readiness`);
-          }}
-          className="inline-flex items-center space-x-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-zinc-950 rounded font-bold text-xs transition-colors"
+          onClick={() => navigate(`/projects/${id}/blueprint`)}
+          className="inline-flex items-center space-x-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 rounded-lg font-semibold text-xs transition-colors cursor-pointer"
         >
-          <span>Proceed & Unlock Readiness & Consensus</span>
+          <span>Proceed to Blueprint & Transform</span>
           <MoveRight className="w-3.5 h-3.5" />
         </button>
       </div>

@@ -1,33 +1,51 @@
 import React, { useState } from "react";
-import { motion } from "framer-motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { Plus, MoveRight, GitFork, Clock, FolderGit, ServerCog, Code, Microchip, Trash2, Archive, Loader2 } from "lucide-react";
-import { getProjects, createProject, deleteProject } from "../api/client";
+import { Plus, GitFork, Clock, FolderGit, FolderOpen, ServerCog, Code, Trash2, Archive, Loader2 } from "lucide-react";
+import { getProjects, createProject, deleteProject, getStoragePersistenceMode } from "../api/client";
+import { getDesktopBridge } from "../lib/desktop";
 import { Badge } from "../components/common/Badge";
 import { Modal } from "../components/common/Modal";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { ErrorState } from "../components/common/ErrorState";
-import { usePermissions } from "../lib/usePermissions";
 import { FileTreeView } from "../components/common/FileTreeView";
 import { extractZip, type ZipExtractionResult } from "../lib/zipExtractor";
 import type { ProjectSummary } from "../types/contracts";
-import { SpotlightCard } from "../components/ui/SpotlightCard";
-import { ShimmerButton } from "../components/ui/ShimmerButton";
-import { MarqueeRibbon } from "../components/ui/MarqueeRibbon";
-import { AnimatedNumber } from "../components/ui/AnimatedNumber";
-import { GridPattern } from "../components/ui/GridPattern";
 
 export const DashboardPage: React.FC = () => {
-  const { can } = usePermissions();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [nameInput, setNameInput] = useState("");
   const [javaCodeInput, setJavaCodeInput] = useState("");
   const [zipResult, setZipResult] = useState<ZipExtractionResult | null>(null);
   const [selectedZipFile, setSelectedZipFile] = useState<string | null>(null);
   const [isExtractingZip, setIsExtractingZip] = useState(false);
+  const [isOpeningFolder, setIsOpeningFolder] = useState(false);
   const [projectToDelete, setProjectToDelete] = useState<ProjectSummary | null>(null);
+  const desktopBridge = getDesktopBridge();
+
+  const handleOpenLocalFolder = async () => {
+    if (!desktopBridge?.openJavaFolder) return;
+    setIsOpeningFolder(true);
+    try {
+      const res = await desktopBridge.openJavaFolder();
+      if (res.canceled || !res.files) return;
+      if (!res.javaFileCount) {
+        toast.error("No .java files found in the selected directory.");
+        return;
+      }
+      createMutation.mutate({
+        name: res.folderName || "Local Java Repository",
+        repo_url: `file://${res.folderPath || res.folderName || "local"}`,
+        javaCode: res.combinedJavaCode || undefined,
+        files: res.files,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to open local folder");
+    } finally {
+      setIsOpeningFolder(false);
+    }
+  };
 
   const queryClient = useQueryClient();
 
@@ -95,12 +113,14 @@ export const DashboardPage: React.FC = () => {
       toast.error("Project name is required");
       return;
     }
-    const sampleRepoUrl = "https://github.com/internal/" + nameInput.toLowerCase().replace(/\s+/g, "-");
+    const slug = nameInput.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "workspace";
+    const sourceUri = zipResult ? `zip://${slug}.zip` : `local://${slug}`;
     const code = zipResult?.combinedJavaCode || javaCodeInput.trim();
     createMutation.mutate({
       name: nameInput,
-      repo_url: sampleRepoUrl,
+      repo_url: sourceUri,
       javaCode: code || undefined,
+      files: zipResult?.files,
     });
   };
 
@@ -143,84 +163,136 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
-  const engineFeatures = [
-    "Java OOP → Rust Axum",
-    "AST Topology Analysis",
-    "Blast Radius Verification",
-    "Zero Memory Leaks",
-    "High Throughput Async",
-    "Automated Cargo.toml Generation",
-    "Live NVIDIA 70B AI Engine"
-  ];
+  const [searchQuery, setSearchQuery] = useState("");
+  const [stageFilter, setStageFilter] = useState("all");
+  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+
+  const filteredProjects = (projects || []).filter((p) => {
+    const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase()) || p.id.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesStage = stageFilter === "all" || p.stage === stageFilter;
+    return matchesSearch && matchesStage;
+  });
+
+  const totalCount = projects?.length || 0;
+  const completedCount = projects?.filter((p) => p.stage === "done").length || 0;
+  const activeCount = totalCount - completedCount;
 
   return (
-    <div className="space-y-6 font-sans relative">
-      <GridPattern />
+    <div className="space-y-6 font-sans">
+      {/* Clean Corporate Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Migration Projects
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Manage Java-to-Rust migration workspaces, review transformation diffs, and export verified Rust code.
+          </p>
+        </div>
 
-      {/* Hero Header with Bold Editorial Typography & Shimmer CTA */}
-      <div className="relative overflow-hidden rounded-2xl border-2 border-[#181c24] dark:border-[#30363d] bg-white/80 dark:bg-[#161b22]/90 backdrop-blur-md p-6 sm:p-8 shadow-[4px_4px_0px_#181c24] dark:shadow-[4px_4px_0px_#010409]">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
-          <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center space-x-2 px-2.5 py-1 rounded-full bg-amber-500/10 dark:bg-amber-500/20 border border-amber-500/30 text-amber-900 dark:text-amber-300 text-xs font-bold font-mono">
-              <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-              <span>ALCHEMI TRANSFORMATION ENGINE V2.0</span>
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-zinc-900 dark:text-white leading-tight">
-              Enterprise Migration Intelligence
-            </h1>
-            <p className="text-sm text-zinc-600 dark:text-zinc-400 font-medium leading-relaxed">
-              Automated legacy Java microservice refactoring, AST verification, and memory-safe Rust Axum synthesis.
-            </p>
-          </div>
-
-          <ShimmerButton
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {desktopBridge?.openJavaFolder && (
+            <button
+              id="dashboard-open-local-folder"
+              type="button"
+              onClick={handleOpenLocalFolder}
+              disabled={isOpeningFolder || createMutation.isPending}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <FolderOpen className="w-4 h-4" />
+              <span>{isOpeningFolder ? "Scanning Folder..." : "Open Local Folder"}</span>
+            </button>
+          )}
+          <button
             id="dashboard-new-project"
+            type="button"
             onClick={() => setIsModalOpen(true)}
-            className="shrink-0"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-200 transition-colors shrink-0 cursor-pointer"
             aria-label="Upload a new Java project for migration analysis"
           >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span>Upload New Project</span>
-          </ShimmerButton>
-        </div>
-
-        {/* Live Metrics Ticker / Marquee Ribbon */}
-        <div className="mt-6 -mx-6 sm:-mx-8 -mb-6 sm:-mb-8">
-          <MarqueeRibbon items={engineFeatures} />
+            <Plus className="w-4 h-4" />
+            <span>New Project</span>
+          </button>
         </div>
       </div>
 
-      {/* Quick Pipeline Onboarding Guide for Users */}
-      <div className="bg-white dark:bg-[#161b22] border-2 border-[#181c24] dark:border-[#30363d] shadow-[3px_3px_0px_#181c24] dark:shadow-[3px_3px_0px_#010409] p-4 rounded-xl">
-        <div className="flex items-center justify-between pb-2 border-b border-zinc-200 dark:border-zinc-800">
-          <span className="text-xs font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200 flex items-center space-x-1.5">
-            <span>Transformation Workflow</span>
-          </span>
-          <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold font-mono">5-STAGE PIPELINE</span>
+      {/* Compact KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Projects</div>
+          <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{totalCount}</div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 pt-3 text-xs">
-          <div className="p-3 bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700/80 rounded-lg space-y-1 hover:border-amber-500 transition-colors animate-slide-up stagger-1 opacity-0" style={{ animationFillMode: "forwards" }}>
-            <div className="font-bold text-amber-600 dark:text-amber-400 font-mono">1. Blueprint</div>
-            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug">Review & approve unit transformation steps.</p>
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Active Migrations</div>
+          <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{activeCount}</div>
+        </div>
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Completed</div>
+          <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{completedCount}</div>
+        </div>
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Engine &amp; Storage</div>
+          <div className="mt-1 text-base font-bold text-slate-900 dark:text-white">
+            {(typeof localStorage !== "undefined" ? localStorage.getItem("alchemi_local_mode") !== "false" : true)
+              ? "Local AST"
+              : "Remote AI"}
           </div>
-          <div className="p-3 bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700/80 rounded-lg space-y-1 hover:border-amber-500 transition-colors animate-slide-up stagger-2 opacity-0" style={{ animationFillMode: "forwards" }}>
-            <div className="font-bold text-amber-600 dark:text-amber-400 font-mono">2. Core Audit</div>
-            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug">Inspect AST topology & dependency graphs.</p>
-          </div>
-          <div className="p-3 bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700/80 rounded-lg space-y-1 hover:border-amber-500 transition-colors animate-slide-up stagger-3 opacity-0" style={{ animationFillMode: "forwards" }}>
-            <div className="font-bold text-amber-600 dark:text-amber-400 font-mono">3. Impact Audit</div>
-            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug">Analyze breaking API changes & blast radius.</p>
-          </div>
-          <div className="p-3 bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700/80 rounded-lg space-y-1 hover:border-amber-500 transition-colors animate-slide-up stagger-4 opacity-0" style={{ animationFillMode: "forwards" }}>
-            <div className="font-bold text-amber-600 dark:text-amber-400 font-mono">4. Readiness</div>
-            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug">Stakeholder sign-off & consensus vote.</p>
-          </div>
-          <div className="p-3 bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700/80 rounded-lg space-y-1 hover:border-amber-500 transition-colors animate-slide-up stagger-5 opacity-0" style={{ animationFillMode: "forwards" }}>
-            <div className="font-bold text-amber-600 dark:text-amber-400 font-mono">5. Report & Code</div>
-            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug">Export PDF audit report & compiled Rust source.</p>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            {getStoragePersistenceMode() === "db" ? "Synced to Backend DB" : "Local Workspace Storage (Offline)"}
           </div>
         </div>
       </div>
+
+      {/* Search & Filter Toolbar */}
+      {!isLoading && !isError && projects && projects.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 flex-1 max-w-md">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search projects..."
+              className="w-full px-3 py-1.5 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-slate-400 dark:focus:border-slate-600"
+            />
+            <select
+              value={stageFilter}
+              onChange={(e) => setStageFilter(e.target.value)}
+              className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300 focus:outline-none focus:border-slate-400 dark:focus:border-slate-600"
+            >
+              <option value="all">All Stages</option>
+              <option value="blueprint">Blueprint</option>
+              <option value="core_audit">Core Audit</option>
+              <option value="impact_audit">Impact Audit</option>
+              <option value="readiness">Readiness</option>
+              <option value="report">Report</option>
+            </select>
+          </div>
+          <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode("grid")}
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                viewMode === "grid"
+                  ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900"
+                  : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              }`}
+            >
+              Grid
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("table")}
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                viewMode === "table"
+                  ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900"
+                  : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              }`}
+            >
+              Table
+            </button>
+          </div>
+        </div>
+      )}
 
       {isLoading && (
         <LoadingSkeleton
@@ -239,55 +311,91 @@ export const DashboardPage: React.FC = () => {
       )}
 
       {!isLoading && !isError && projects && projects.length === 0 && (
-        <div className="text-center py-16 flex flex-col items-center justify-center border-2 border-dashed border-[#181c24] dark:border-[#30363d] bg-white dark:bg-[#161b22] shadow-[3px_3px_0px_#181c24] dark:shadow-[3px_3px_0px_#010409] p-8 rounded-xl animate-fade-in">
-          <div className="w-14 h-14 bg-amber-500/20 border-2 border-[#181c24] dark:border-[#30363d] shadow-[2px_2px_0px_#181c24] dark:shadow-[2px_2px_0px_#010409] flex items-center justify-center mb-4 mx-auto rounded-lg">
-            <FolderGit className="w-7 h-7 text-amber-600 dark:text-amber-400" />
+        <div className="text-center py-16 flex flex-col items-center justify-center border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] p-8 rounded-xl animate-fade-in">
+          <div className="w-14 h-14 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 flex items-center justify-center mb-4 mx-auto rounded-lg">
+            <FolderGit className="w-7 h-7 text-slate-900 dark:text-slate-100" />
           </div>
-          <h3 className="text-base font-bold text-[#181c24] dark:text-[#f0f6fc] mb-1">No Projects Found</h3>
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1">No Projects Found</h3>
           <p className="text-xs text-zinc-600 dark:text-zinc-400 max-w-sm mx-auto mb-5 font-medium">
-            Upload your legacy Java code or ZIP archive to launch automated Rust migration analysis.
+            Upload a Java file or ZIP archive to start a migration project.
           </p>
-          <ShimmerButton
+          <button
             id="dashboard-empty-new-project"
+            type="button"
             onClick={() => setIsModalOpen(true)}
-            className="mx-auto"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-200 transition-colors mx-auto cursor-pointer"
           >
-            <Plus className="w-4 h-4 stroke-[3]" />
+            <Plus className="w-4 h-4" />
             <span>Upload Project</span>
-          </ShimmerButton>
+          </button>
         </div>
       )}
 
-      {!isLoading && !isError && projects && projects.length > 0 && (
-        <motion.div
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
-          initial="hidden"
-          animate="visible"
-          variants={{
-            hidden: {},
-            visible: { transition: { staggerChildren: 0.07, delayChildren: 0.05 } },
-          }}
-        >
-          {projects.map((project) => (
-            <motion.div
-              key={project.id}
-              variants={{
-                hidden: { opacity: 0, y: 20, scale: 0.97 },
-                visible: { opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 320, damping: 28 } },
-              }}
-            >
-              <SpotlightCard
-                className="border-2 border-[#181c24] dark:border-[#30363d] shadow-[3px_3px_0px_#181c24] dark:shadow-[3px_3px_0px_#010409] hover:shadow-[5px_5px_0px_#181c24] dark:hover:shadow-[5px_5px_0px_#010409] hover:-translate-x-0.5 hover:-translate-y-0.5 transition-all flex flex-col justify-between"
+      {!isLoading && !isError && projects && projects.length > 0 && viewMode === "table" && (
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-semibold">
+                <th className="py-2.5 px-4">Project</th>
+                <th className="py-2.5 px-4">Stage</th>
+                <th className="py-2.5 px-4">Files</th>
+                <th className="py-2.5 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {filteredProjects.map((project) => (
+                <tr key={project.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                  <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
+                    <Link to={`/projects/${project.id}/blueprint`} className="hover:underline">
+                      {project.name}
+                    </Link>
+                  </td>
+                  <td className="py-3 px-4">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium uppercase text-[10px]">
+                      {project.stage.replace("_", " ")}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-slate-500 dark:text-slate-400 tabular-nums">
+                    {project.java_from} → {project.java_to}
+                  </td>
+                  <td className="py-3 px-4 text-right space-x-3">
+                    <Link
+                      to={`/projects/${project.id}/blueprint`}
+                      className="font-semibold text-slate-900 dark:text-slate-100 hover:underline"
+                    >
+                      Open
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setProjectToDelete(project)}
+                      className="text-rose-600 hover:text-rose-700 font-medium cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {!isLoading && !isError && projects && projects.length > 0 && viewMode === "grid" && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredProjects.map((project) => (
+            <div key={project.id}>
+              <div
+                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors flex flex-col justify-between h-full"
               >
 
               <div className="space-y-3 relative z-10">
                 <div className="flex items-start justify-between">
                   <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 bg-amber-500 text-black border-2 border-[#181c24] dark:border-[#30363d] flex items-center justify-center shadow-xs rounded-lg">
+                    <div className="w-10 h-10 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center shadow-xs rounded-lg">
                       <ServerCog className="w-5 h-5" />
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-[#181c24] dark:text-[#f0f6fc]">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         {project.name}
                       </h3>
                       <div className="flex items-center space-x-1 text-xs text-zinc-500 dark:text-zinc-400 font-mono">
@@ -305,7 +413,7 @@ export const DashboardPage: React.FC = () => {
                       setProjectToDelete(project);
                     }}
                     disabled={deleteMutation.isPending && projectToDelete?.id === project.id}
-                    className="p-1.5 bg-zinc-100 dark:bg-zinc-800 hover:bg-rose-600 hover:text-white text-zinc-600 dark:text-zinc-400 border-2 border-[#181c24] dark:border-[#30363d] shadow-[1px_1px_0px_#181c24] dark:shadow-[1px_1px_0px_#010409] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none transition-all cursor-pointer rounded-md disabled:opacity-50"
+                    className="p-1.5 bg-zinc-100 dark:bg-zinc-800 hover:bg-rose-600 hover:text-white text-zinc-600 dark:text-zinc-400 border border-slate-200 dark:border-slate-800      transition-all cursor-pointer rounded-md disabled:opacity-50"
                     title="Remove Project"
                     aria-label={`Remove project ${project.name}`}
                   >
@@ -313,40 +421,32 @@ export const DashboardPage: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between pt-2.5 border-t-2 border-zinc-100 dark:border-zinc-800 text-xs">
-                  <div className="space-y-0.5">
-                    <span className="text-zinc-500 dark:text-zinc-400 text-[10px] uppercase font-bold block">Stage</span>
-                    <Badge variant={project.stage} label={project.stage.replace("_", " ")} />
-                  </div>
-
-                  <div className="text-right space-y-0.5">
-                    <span className="text-zinc-500 dark:text-zinc-400 text-[10px] uppercase font-bold block">Readiness</span>
-                    <span className="text-xs font-bold px-2 py-0.5 bg-amber-500/10 text-amber-900 dark:text-amber-300 border border-amber-500/30 rounded-md font-mono">
-                      <AnimatedNumber value={project.readiness_score || 92} /> / 100
-                    </span>
-                  </div>
+                <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+                  <Badge variant={project.stage} label={project.stage.replace("_", " ")} />
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    {project.java_from} → {project.java_to}
+                  </span>
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t-2 border-zinc-100 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 font-mono">
+              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                 <div className="flex items-center space-x-1 text-[11px]">
-                  <Clock className="w-3 h-3 text-zinc-400" />
+                  <Clock className="w-3 h-3 text-slate-400" />
                   <span>{new Date(project.last_updated).toLocaleDateString()}</span>
                 </div>
 
                 <Link
-                  to={`/projects/${project.id}/blueprint`}
+                  to={`/projects/${project.id}/core-audit`}
                   onClick={() => sessionStorage.setItem("ema_selected_project_id", project.id)}
-                  className="inline-flex items-center space-x-1.5 font-bold uppercase text-xs text-[#181c24] dark:text-[#f0f6fc] hover:text-amber-600 dark:hover:text-amber-400 transition-colors group"
+                  className="inline-flex items-center space-x-1 font-semibold text-xs text-slate-900 dark:text-slate-100 hover:underline"
                 >
-                  <span>Review Blueprint</span>
-                  <MoveRight className="w-3.5 h-3.5 stroke-[2.5] group-hover:translate-x-1 transition-transform" />
+                  <span>Open →</span>
                 </Link>
               </div>
-            </SpotlightCard>
-            </motion.div>
+            </div>
+            </div>
           ))}
-        </motion.div>
+        </div>
       )}
 
 
@@ -360,7 +460,7 @@ export const DashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsModalOpen(false)}
-              className="px-3 py-1.5 text-xs font-bold text-zinc-700 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 border-2 border-[#181c24] dark:border-[#30363d] shadow-[2px_2px_0px_#181c24] dark:shadow-[2px_2px_0px_#010409] active:translate-x-0.5 active:translate-y-0.5 cursor-pointer rounded-xs"
+              className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer rounded-lg"
             >
               Cancel
             </button>
@@ -368,62 +468,65 @@ export const DashboardPage: React.FC = () => {
               type="submit"
               form="create-project-form"
               disabled={createMutation.isPending}
-              className="px-4 py-1.5 bg-amber-500 text-black text-xs font-bold uppercase border-2 border-[#181c24] dark:border-[#30363d] shadow-[2px_2px_0px_#181c24] dark:shadow-[2px_2px_0px_#010409] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none transition-all disabled:opacity-50 cursor-pointer rounded-xs"
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer rounded-lg"
             >
-              {createMutation.isPending ? "Ingesting Java Code..." : "Start Migration Analysis"}
+              {createMutation.isPending ? "Importing..." : "Create Project"}
             </button>
           </>
         }
       >
         <form id="create-project-form" onSubmit={handleCreate} className="space-y-4 text-xs font-sans">
           <div>
-            <label className="block font-bold uppercase text-xs text-zinc-800 dark:text-zinc-200 mb-1">
-              Project Name *
+            <label className="block font-semibold text-xs text-slate-700 dark:text-slate-300 mb-1.5">
+              Project Name
             </label>
             <input
               type="text"
               required
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
-              placeholder="e.g. UserService REST API"
-              className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-900 border-2 border-[#181c24] dark:border-[#30363d] shadow-[2px_2px_0px_#181c24] dark:shadow-[2px_2px_0px_#010409] text-zinc-900 dark:text-zinc-100 font-semibold focus:outline-none rounded-xs"
+              placeholder="e.g. PaymentService"
+              className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 rounded-lg"
             />
           </div>
 
           <div>
-            <label className="block font-bold uppercase text-xs text-zinc-800 dark:text-zinc-200 mb-1">
-              Upload Java File or ZIP Archive
+            <label className="block font-semibold text-xs text-slate-700 dark:text-slate-300 mb-1.5">
+              Source Files (.java or .zip)
             </label>
-            <input
-              type="file"
-              accept=".java,.txt,.xml,.zip"
-              onChange={handleFileUpload}
-              disabled={isExtractingZip}
-              className="block w-full text-xs text-zinc-600 dark:text-zinc-400 file:mr-2 file:py-1 file:px-3 file:border-2 file:border-[#181c24] dark:file:border-[#30363d] file:text-xs file:font-bold file:bg-amber-500 file:text-black file:shadow-[1px_1px_0px_#181c24] file:cursor-pointer disabled:opacity-50 rounded-xs"
-            />
-            {isExtractingZip && (
-              <div className="flex items-center space-x-2 mt-2 text-xs text-amber-600 dark:text-amber-400 font-bold font-mono">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Extracting ZIP archive...</span>
-              </div>
-            )}
+            <label className="flex flex-col items-center justify-center w-full px-4 py-5 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg bg-slate-50/70 dark:bg-slate-900/40 hover:bg-slate-100/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer">
+              <Archive className="w-5 h-5 text-slate-500 dark:text-slate-400 mb-1.5" />
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                {isExtractingZip ? "Extracting archive..." : "Click to upload a .zip archive or .java file"}
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Supports multi-module Maven / Gradle ZIPs and single Java files
+              </span>
+              <input
+                type="file"
+                accept=".java,.txt,.xml,.zip"
+                onChange={handleFileUpload}
+                disabled={isExtractingZip}
+                className="hidden"
+              />
+            </label>
           </div>
 
           {/* ZIP File Tree Preview */}
           {zipResult && (
-            <div className="border-2 border-[#181c24] dark:border-[#30363d] shadow-[2px_2px_0px_#181c24] dark:shadow-[2px_2px_0px_#010409] overflow-hidden rounded-xs">
-              <div className="flex items-center justify-between px-3 py-2 bg-amber-500 text-black border-b-2 border-[#181c24] dark:border-[#30363d]">
-                <div className="flex items-center space-x-1.5 text-xs font-bold">
-                  <Archive className="w-3.5 h-3.5" />
-                  <span>{zipResult.projectType.toUpperCase()} PROJECT</span>
-                  <span>·</span>
+            <div className="border border-slate-200 dark:border-slate-800 overflow-hidden rounded-lg">
+              <div className="flex items-center justify-between px-3 py-2 bg-slate-50 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center space-x-1.5 text-xs font-semibold">
+                  <Archive className="w-3.5 h-3.5 text-slate-500" />
+                  <span>{zipResult.projectType.toUpperCase()}</span>
+                  <span className="text-slate-400">·</span>
                   <span>{zipResult.javaFileCount} Java files</span>
                 </div>
-                <span className="text-[10px] font-bold">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {Object.keys(zipResult.files).length} total files
                 </span>
               </div>
-              <div className="h-48 overflow-hidden bg-white dark:bg-zinc-900 font-mono">
+              <div className="h-44 overflow-hidden bg-white dark:bg-slate-950 font-mono">
                 <FileTreeView
                   tree={zipResult.tree}
                   files={zipResult.files}
@@ -438,34 +541,17 @@ export const DashboardPage: React.FC = () => {
           )}
 
           <div>
-            <label className="block font-bold uppercase text-xs text-zinc-800 dark:text-zinc-200 mb-1 flex items-center space-x-1">
-              <Code className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Java Source Code</span>
+            <label className="block font-semibold text-xs text-slate-700 dark:text-slate-300 mb-1.5 flex items-center space-x-1.5">
+              <Code className="w-3.5 h-3.5 text-slate-500" />
+              <span>Source Preview</span>
             </label>
             <textarea
-              rows={6}
+              rows={5}
               value={javaCodeInput}
               onChange={(e) => setJavaCodeInput(e.target.value)}
-              placeholder="public class UserController { ... }"
-              className="w-full p-3 bg-zinc-50 dark:bg-zinc-900 border-2 border-[#181c24] dark:border-[#30363d] shadow-[2px_2px_0px_#181c24] dark:shadow-[2px_2px_0px_#010409] text-xs font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none whitespace-pre rounded-xs"
+              placeholder="Paste Java source or upload a file above..."
+              className="w-full p-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-400 dark:focus:border-slate-600 whitespace-pre rounded-lg"
             />
-          </div>
-
-          <div className="p-3 bg-zinc-100 dark:bg-zinc-800 border-2 border-[#181c24] dark:border-[#30363d] shadow-[2px_2px_0px_#181c24] dark:shadow-[2px_2px_0px_#010409] text-zinc-800 dark:text-zinc-200 space-y-1 rounded-xs">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-1.5 font-bold text-amber-700 dark:text-amber-400">
-                <Microchip className="w-3.5 h-3.5" />
-                <span>Target Engine: Java OOP → Rust Axum</span>
-              </div>
-              {can("use_live_ai_engine") && (
-                <span className="text-[10px] bg-amber-500 text-black font-bold px-2 py-0.5 rounded-xs">
-                  LIVE ENGINE ACTIVE
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
-              AST parser extracts symbols and validates type transformations across the pipeline.
-            </p>
           </div>
         </form>
       </Modal>
@@ -484,16 +570,16 @@ export const DashboardPage: React.FC = () => {
           <p className="text-sm text-zinc-700 dark:text-zinc-300">
             Are you sure you want to delete <strong className="text-zinc-950 dark:text-white font-mono">{projectToDelete?.name}</strong>?
           </p>
-          <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border-2 border-rose-200 dark:border-rose-900/50 rounded-xs text-xs text-rose-800 dark:text-rose-300">
+          <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 rounded-lg text-xs text-rose-800 dark:text-rose-300">
             This action cannot be undone. All source code, blueprints, transformations, and audit logs for this project will be permanently erased.
           </div>
 
-          <div className="flex justify-end space-x-3 pt-3 border-t-2 border-zinc-200 dark:border-zinc-800">
+          <div className="flex justify-end space-x-3 pt-3 border-t border-slate-200 dark:border-slate-800">
             <button
               type="button"
               onClick={() => setProjectToDelete(null)}
               disabled={deleteMutation.isPending}
-              className="px-4 py-2 border-2 border-[#181c24] dark:border-[#30363d] bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold shadow-[2px_2px_0px_#181c24] dark:shadow-[2px_2px_0px_#010409] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 border border-slate-200 dark:border-slate-800 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold      hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
@@ -505,7 +591,7 @@ export const DashboardPage: React.FC = () => {
                 }
               }}
               disabled={deleteMutation.isPending}
-              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold border-2 border-[#181c24] dark:border-[#30363d] shadow-[2px_2px_0px_#181c24] dark:shadow-[2px_2px_0px_#010409] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none flex items-center space-x-1.5 transition-all cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold border border-slate-200 dark:border-slate-800      flex items-center space-x-1.5 transition-all cursor-pointer disabled:opacity-50"
             >
               {deleteMutation.isPending ? (
                 <>

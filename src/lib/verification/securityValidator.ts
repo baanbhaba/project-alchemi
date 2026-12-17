@@ -47,7 +47,7 @@ export function validateSecurity(
     // 3. Detect Hardcoded Secrets / API Keys / Passwords
     const hasSecretPattern =
       /nvapi-[A-Za-z0-9_-]{20,}/.test(line) ||
-      /Bearer\s+[A-Za-z0-9_\-\.]{25,}/i.test(line) ||
+      /Bearer\s+[A-Za-z0-9_\-.]{25,}/i.test(line) ||
       /(?:api_key|secret_key|private_key|db_password)\s*=\s*["'][A-Za-z0-9_\-!@#$%^&*]{8,}["']/i.test(line);
 
     if (hasSecretPattern) {
@@ -63,7 +63,11 @@ export function validateSecurity(
     }
   }
 
-  // 4. Java Auth to Rust Auth Parity Check
+  // 4. Java Auth to Rust Auth Parity Check (strip comments before inspecting auth enforcement)
+  const rustCodeWithoutComments = rustCode
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/.*$/gm, "");
+
   const javaHasAuth =
     javaCode.includes("@PreAuthorize") ||
     javaCode.includes("@Secured") ||
@@ -71,11 +75,12 @@ export function validateSecurity(
     javaCode.includes("SecurityContextHolder");
 
   const rustHasAuth =
-    rustCode.includes("Auth") ||
-    rustCode.includes("auth") ||
-    rustCode.includes("jwt") ||
-    rustCode.includes("token") ||
-    rustCode.includes("Authorization");
+    /\b(?:Extension|TypedHeader|State)<[^>]*?(?:Auth|Claims|Principal|User|Session)/i.test(rustCodeWithoutComments) ||
+    /\bfrom_fn\s*(?:::<|\()/.test(rustCodeWithoutComments) ||
+    /\bimpl\b[^{]*\bFromRequestParts\b/.test(rustCodeWithoutComments) ||
+    /\bjsonwebtoken::|\bdecode::<|\bverify_token\s*\(|\bcheck_policy\s*\(/i.test(rustCodeWithoutComments) ||
+    /\.headers\s*\(\s*\)\s*\.get\s*\(\s*(?:axum::http::header::AUTHORIZATION|"authorization")/i.test(rustCodeWithoutComments) ||
+    /\bBearer\b/.test(rustCodeWithoutComments);
 
   if (javaHasAuth && !rustHasAuth) {
     issues.push({
@@ -101,11 +106,14 @@ export function validateSecurity(
     0,
     Math.min(100, 100 - criticalCount * 30 - warningCount * 10)
   );
+  const dynamicConfidence = Number(
+    Math.max(0.5, Math.min(0.95, 0.65 + (securityScore / 100) * 0.28)).toFixed(2)
+  );
 
   return {
     agent: "security",
     status,
-    confidence: 0.95,
+    confidence: dynamicConfidence,
     issues,
     metrics: {
       unsafe_blocks_count: unsafeBlocksCount,

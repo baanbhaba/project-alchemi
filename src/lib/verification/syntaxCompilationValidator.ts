@@ -1,4 +1,5 @@
 import type { VerificationIssue, VerificationResult } from "../../types/contracts";
+import { getDesktopBridge } from "../desktop";
 
 export interface SyntaxValidationOptions {
   cargoToml?: string;
@@ -227,7 +228,20 @@ export function validateRustSyntaxAndCompilation(
     });
   }
 
-  // 4. Structural validity check
+  // 4. Structural validity & compile_error! guard
+  const compileErrorMatch = rustCode.match(/compile_error!\s*\(\s*"([^"]+)"\s*\)/g);
+  if (compileErrorMatch) {
+    for (const ce of compileErrorMatch) {
+      issues.push({
+        severity: "critical",
+        file: fileName,
+        category: "unsupported_java_api",
+        description: `Transpiler flagged unsupported construct: ${ce}`,
+        recommendation: "Implement a verified Rust crate mapping for the flagged Java API.",
+      });
+    }
+  }
+
   const hasStructOrFn = rustCode.includes("struct ") || rustCode.includes("fn ") || rustCode.includes("enum ");
   if (!hasStructOrFn) {
     issues.push({
@@ -249,7 +263,12 @@ export function validateRustSyntaxAndCompilation(
     status = "warning";
   }
 
-  const confidence = criticalCount > 0 ? 0.95 : warningCount > 0 ? 0.9 : 0.98;
+  const confidence =
+    criticalCount > 0
+      ? Number(Math.max(0.45, 0.92 - criticalCount * 0.08).toFixed(2))
+      : warningCount > 0
+      ? Number(Math.max(0.65, 0.88 - warningCount * 0.04).toFixed(2))
+      : Number(Math.min(0.89, 0.72 + Math.min(lines.length, 40) * 0.004).toFixed(2));
 
   return {
     agent: "syntax_compilation",
@@ -261,8 +280,114 @@ export function validateRustSyntaxAndCompilation(
       syntax_errors: criticalCount,
       warnings_count: warningCount,
       compilable: criticalCount === 0,
+      static_syntax_ok: criticalCount === 0,
+      static_heuristic: true,
+      rust_compiler_verified: false,
       balanced_delimiters: braceDepth === 0 && parenDepth === 0 && bracketDepth === 0,
     },
     execution_time_ms: Date.now() - startTime,
   };
+}
+
+/**
+ * Runs the built-in deterministic syntax/AST validator and, when executing inside
+ * the Electron desktop shell with a local `cargo` toolchain, augments results
+ * with real `cargo check --message-format=json` compiler diagnostics.
+ */
+export async function validateRustSyntaxAndCompilationWithToolchain(
+  rustCode: string,
+  options: SyntaxValidationOptions = {}
+): Promise<VerificationResult> {
+  const startTime = Date.now();
+  const baseResult = validateRustSyntaxAndCompilation(rustCode, options);
+
+  if (!rustCode || rustCode.trim().length === 0) {
+    return baseResult;
+  }
+
+  const desktop = getDesktopBridge();
+  if (!desktop?.checkRustCode) {
+    return baseResult;
+  }
+
+  try {
+    const cargoRes = await desktop.checkRustCode({
+      code: rustCode,
+      files: options.relatedFiles,
+      cargoToml: options.cargoToml,
+      mode: "check",
+    });
+
+    if (!cargoRes.available) {
+      return {
+        ...baseResult,
+        metrics: {
+          ...baseResult.metrics,
+          cargo_available: false,
+          toolchain_note:
+            cargoRes.reason ||
+            "Rust toolchain not found — using built-in AST checker (install rustup for full typechecking)",
+        },
+        execution_time_ms: Date.now() - startTime,
+      };
+    }
+
+    const mergedIssues: VerificationIssue[] = [...baseResult.issues];
+    const fileName = options.fileName || "src/main.rs";
+
+    for (const diag of cargoRes.diagnostics || []) {
+      if (diag.level !== "error" && diag.level !== "warning") continue;
+      mergedIssues.push({
+        severity: diag.level === "error" ? "critical" : "warning",
+        file: diag.file || fileName,
+        line: diag.line,
+        category: diag.code ? `cargo_${diag.code}` : "cargo_compiler_diagnostic",
+        description: diag.message,
+        recommendation:
+          diag.rendered?.trim() || "Resolve the Rust compiler diagnostic reported by cargo check.",
+      });
+    }
+
+    if (cargoRes.success === false && !(cargoRes.diagnostics || []).some((d) => d.level === "error")) {
+      mergedIssues.push({
+        severity: "critical",
+        file: fileName,
+        category: "cargo_check_failed",
+        description: cargoRes.stderr?.trim() || "cargo check exited with non-zero status.",
+        recommendation: "Review Cargo.toml dependencies and Rust module imports.",
+      });
+    }
+
+    const criticalCount = mergedIssues.filter((i) => i.severity === "critical").length;
+    const warningCount = mergedIssues.filter((i) => i.severity === "warning").length;
+    const status: "passed" | "failed" | "warning" =
+      criticalCount > 0 ? "failed" : warningCount > 0 ? "warning" : "passed";
+
+    const confidence =
+      criticalCount > 0
+        ? Number(Math.max(0.45, 0.92 - criticalCount * 0.08).toFixed(2))
+        : warningCount > 0
+        ? Number(Math.max(0.75, 0.92 - warningCount * 0.03).toFixed(2))
+        : 0.98;
+
+    return {
+      agent: "syntax_compilation",
+      status,
+      confidence,
+      issues: mergedIssues,
+      metrics: {
+        ...baseResult.metrics,
+        syntax_errors: criticalCount,
+        warnings_count: warningCount,
+        compilable: Boolean(cargoRes.success) && criticalCount === 0,
+        static_heuristic: false,
+        rust_compiler_verified: true,
+        cargo_available: true,
+        cargo_version: cargoRes.cargoVersion || "cargo",
+      },
+      execution_time_ms: Date.now() - startTime,
+    };
+  } catch {
+    return baseResult;
+  }
 }

@@ -82,19 +82,25 @@ export const StepCard: React.FC<StepCardProps> = ({
 
   useEffect(() => {
     setSourceCodeMap(getProjectSourceCode(projectId));
-    const cachedCtx = getMigrationContext(projectId);
-    if (cachedCtx) {
-      setMigrationContext(cachedCtx);
-      if (cachedCtx.generated_rust_source) {
-        setTransformedRustCode(cachedCtx.generated_rust_source);
-      }
+    const stored = getTransformedCode(projectId, step.id);
+    if (stored) {
+      setTransformedRustCode(stored);
+    } else if (
+      step.target_pattern &&
+      !step.target_pattern.includes("ModuleHandler") &&
+      !step.target_pattern.includes("Click 'Transform Step'")
+    ) {
+      setTransformedRustCode(step.target_pattern);
     } else {
-      const stored = getTransformedCode(projectId, step.id);
-      if (stored) {
-        setTransformedRustCode(stored);
+      const cachedCtx = getMigrationContext(projectId);
+      if (cachedCtx) {
+        setMigrationContext(cachedCtx);
+        if (cachedCtx.generated_rust_source && allSteps.length <= 1) {
+          setTransformedRustCode(cachedCtx.generated_rust_source);
+        }
       }
     }
-  }, [projectId, step.id]);
+  }, [projectId, step.id, step.target_pattern, allSteps.length]);
 
   const codeEntries = Object.entries(sourceCodeMap);
   let rawJavaCode = sourceCodeMap[step.file_or_module];
@@ -107,8 +113,9 @@ export const StepCard: React.FC<StepCardProps> = ({
     rawJavaCode = match ? match[1] : codeEntries.map(([_, v]) => v).join("\n\n");
   }
   if (!rawJavaCode) {
-    rawJavaCode = `// Legacy Source: ${step.file_or_module}\n// Target Java 21 / Rust Axum Migration`;
+    rawJavaCode = "";
   }
+  const hasJavaSource = rawJavaCode.trim().length > 0;
 
   useEffect(() => {
     if (isExpanded && !isViewed) {
@@ -155,6 +162,13 @@ export const StepCard: React.FC<StepCardProps> = ({
       setElapsedTime(Number(elapsed.toFixed(1)));
     }, 150);
 
+    if (!hasJavaSource) {
+      setTransformError(`No Java source code available for '${step.file_or_module}'.`);
+      setIsTransforming(false);
+      if (timerRef.current) clearInterval(timerRef.current);
+      return;
+    }
+
     try {
       const context = await executeUnifiedMigration(projectId, rawJavaCode, {
         fileName: step.file_or_module,
@@ -183,6 +197,13 @@ export const StepCard: React.FC<StepCardProps> = ({
   const handleRetryVerificationOnly = async () => {
     setIsVerifyingOnly(true);
     setTransformError(null);
+    if (!hasJavaSource) {
+      setTransformError(`No Java source code available for '${step.file_or_module}'.`);
+      setIsTransforming(false);
+      if (timerRef.current) clearInterval(timerRef.current);
+      return;
+    }
+
     try {
       const context = await retryVerification(projectId, { fileName: step.file_or_module });
       setMigrationContext(context);
@@ -237,7 +258,7 @@ export const StepCard: React.FC<StepCardProps> = ({
       data-testid={`step-card-${step.id}`}
       className={`rounded-lg border transition-all overflow-hidden font-mono ${
         step.status === "approved"
-          ? "bg-zinc-50 dark:bg-zinc-900/60 border-amber-500/50 shadow-sm"
+          ? "bg-zinc-50 dark:bg-zinc-900/60 border-slate-300 dark:border-slate-700 shadow-sm"
           : step.status === "rejected"
           ? "bg-red-50/30 dark:bg-red-950/20 border-red-300 dark:border-red-800"
           : "bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700"
@@ -255,13 +276,13 @@ export const StepCard: React.FC<StepCardProps> = ({
             aria-label="Toggle step details"
           >
             {isExpanded ? (
-              <ChevronDown className="w-4 h-4 text-amber-500" />
+              <ChevronDown className="w-4 h-4 text-slate-900 dark:text-slate-100" />
             ) : (
               <ChevronRight className="w-4 h-4 text-zinc-400" />
             )}
           </button>
 
-          <span className="text-xs text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/30 font-bold shrink-0">
+          <span className="text-xs text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-bold shrink-0">
             {step.id}
           </span>
 
@@ -276,7 +297,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                   REVIEWED
                 </span>
               ) : (
-                <span className="text-[10px] text-amber-500 bg-amber-500/10 px-1.5 py-0.2 rounded border border-amber-500/30 shrink-0">
+                <span className="text-[10px] text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 shrink-0">
                   NEW
                 </span>
               )}
@@ -323,11 +344,12 @@ export const StepCard: React.FC<StepCardProps> = ({
             <button
               type="button"
               onClick={() => onApprove(step.id)}
-              disabled={step.status === "approved"}
-              className={`px-2.5 py-1 rounded text-xs font-bold flex items-center space-x-1 border transition-colors ${
-                step.status === "approved"
-                  ? "bg-amber-500/10 text-amber-500 border-amber-500/40 cursor-not-allowed"
-                  : "bg-amber-500 hover:bg-amber-600 text-black border-amber-500 shadow-sm"
+              disabled={step.status === "approved" || !displayRustCode}
+              title={!displayRustCode ? "Run transformation before approving" : "Approve step"}
+              className={`px-2.5 py-1 rounded text-xs font-semibold flex items-center space-x-1 border transition-colors ${
+                step.status === "approved" || !displayRustCode
+                  ? "bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 cursor-not-allowed"
+                  : "bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100 cursor-pointer"
               }`}
               data-testid={`approve-btn-${step.id}`}
             >
@@ -345,7 +367,7 @@ export const StepCard: React.FC<StepCardProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-zinc-100/70 dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800/80">
             <div className="flex items-center space-x-2 text-xs">
               <span className="font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
-                <Terminal className="w-3.5 h-3.5 text-amber-500" />
+                <Terminal className="w-3.5 h-3.5 text-slate-900 dark:text-slate-100" />
                 Prerequisites:
               </span>
               {prereqSteps.length > 0 ? (
@@ -370,20 +392,20 @@ export const StepCard: React.FC<StepCardProps> = ({
                 disabled={isTransforming || isVerifyingOnly}
                 className={`inline-flex items-center space-x-2 px-3.5 py-1.5 rounded text-xs font-bold transition-all shadow-md ${
                   isTransforming
-                    ? "bg-amber-500/20 text-amber-400 border border-amber-500/40 cursor-wait"
+                    ? "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 cursor-wait"
                     : displayRustCode
-                    ? "bg-zinc-800 hover:bg-zinc-700 text-amber-400 border border-amber-500/40 hover:border-amber-400"
-                    : "bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-500 text-black border border-amber-400"
+                    ? "bg-zinc-800 hover:bg-zinc-700 text-slate-200 border border-slate-700 hover:border-slate-500"
+                    : "bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 border border-slate-900 dark:border-slate-100"
                 }`}
               >
                 {isTransforming ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-900 dark:text-slate-100" />
                     <span>Executing Pipeline...</span>
                   </>
                 ) : displayRustCode ? (
                   <>
-                    <RotateCw className="w-3.5 h-3.5 text-amber-400" />
+                    <RotateCw className="w-3.5 h-3.5 text-slate-900 dark:text-slate-100" />
                     <span>Re-Run Pipeline</span>
                   </>
                 ) : (
@@ -403,12 +425,12 @@ export const StepCard: React.FC<StepCardProps> = ({
                 >
                   {isVerifyingOnly ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-500" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-900 dark:text-slate-100" />
                       <span>Re-Verifying...</span>
                     </>
                   ) : (
                     <>
-                      <RotateCcw className="w-3.5 h-3.5 text-amber-500" />
+                      <RotateCcw className="w-3.5 h-3.5 text-slate-900 dark:text-slate-100" />
                       <span>Re-Verify Artifact</span>
                     </>
                   )}
@@ -419,22 +441,22 @@ export const StepCard: React.FC<StepCardProps> = ({
 
           {/* Real-time AI Progress Bar (when transforming) */}
           {isTransforming && (
-            <div className="p-3.5 rounded-lg bg-zinc-900/90 border border-amber-500/30 space-y-2 shadow-inner">
+            <div className="p-3.5 rounded-lg bg-zinc-900/90 border border-slate-200 dark:border-slate-800 space-y-2 shadow-inner">
               <div className="flex items-center justify-between text-xs font-mono">
-                <div className="flex items-center space-x-2 text-amber-400 font-semibold">
-                  <Cpu className="w-4 h-4 animate-spin text-amber-400" />
+                <div className="flex items-center space-x-2 text-slate-900 dark:text-slate-100 font-semibold">
+                  <Cpu className="w-4 h-4 animate-spin text-slate-900 dark:text-slate-100" />
                   <span>{progressStage}</span>
                 </div>
                 <div className="flex items-center space-x-2 text-zinc-400 text-[11px]">
                   <span>{elapsedTime.toFixed(1)}s</span>
-                  <span className="text-amber-400 font-bold">{Math.round(progress)}%</span>
+                  <span className="text-slate-900 dark:text-slate-100 font-bold">{Math.round(progress)}%</span>
                 </div>
               </div>
 
               {/* Glowing Progress Bar Track */}
               <div className="h-2 w-full bg-zinc-200 dark:bg-zinc-950 rounded-full overflow-hidden border border-zinc-300 dark:border-zinc-800 p-0.5">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-emerald-400 transition-all duration-200 shadow-[0_0_12px_rgba(245,158,11,0.5)]"
+                  className="h-full rounded-full bg-indigo-600 dark:bg-indigo-400 transition-all duration-200"
                   style={{ width: `${progress}%` }}
                 />
               </div>
@@ -484,9 +506,9 @@ export const StepCard: React.FC<StepCardProps> = ({
             <div
               className={`rounded-lg border overflow-hidden shadow-lg flex flex-col transition-all ${
                 displayRustCode
-                  ? "border-amber-500/40 bg-[#0d1117] shadow-amber-500/5"
+                  ? "border-slate-900 dark:border-slate-100/40 bg-[#0d1117] shadow-xs"
                   : isTransforming
-                  ? "border-amber-500/50 bg-[#0d1117] animate-pulse"
+                  ? "border-slate-300 dark:border-slate-700 bg-[#0d1117] animate-pulse"
                   : "border-zinc-800 bg-[#0d1117]"
               }`}
             >
@@ -497,7 +519,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                     <span className="w-2.5 h-2.5 rounded-full bg-yellow-500/80 inline-block" />
                     <span className="w-2.5 h-2.5 rounded-full bg-green-500/80 inline-block" />
                   </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 ml-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 ml-2">
                     After: Migration Target Code
                   </span>
                 </div>
@@ -532,7 +554,7 @@ export const StepCard: React.FC<StepCardProps> = ({
               <div className="p-3 overflow-x-auto max-h-72 min-h-48 flex-1 bg-zinc-950/60 flex flex-col justify-center">
                 {isTransforming ? (
                   <div className="space-y-2 py-4 px-2">
-                    <div className="flex items-center space-x-2 text-amber-400 text-xs font-mono mb-3">
+                    <div className="flex items-center space-x-2 text-slate-900 dark:text-slate-100 text-xs font-mono mb-3">
                       <Loader2 className="w-4 h-4 animate-spin" />
                       <span>Synthesizing idiomatic Rust with NVIDIA NIM...</span>
                     </div>
@@ -551,7 +573,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                   </div>
                 ) : (
                   <div className="text-center py-6 px-4 space-y-3">
-                    <div className="w-10 h-10 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto text-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.15)]">
+                    <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 flex items-center justify-center mx-auto text-slate-900 dark:text-slate-100">
                       <Code2 className="w-5 h-5" />
                     </div>
                     <div>
@@ -564,7 +586,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                     </div>
                     <button
                       onClick={() => handleRunTransformation(false)}
-                      className="inline-flex items-center space-x-1.5 px-3 py-1 bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold rounded shadow-md transition-all"
+                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                     >
                       <Play className="w-3 h-3 fill-black" />
                       <span>Run Unified Migration</span>
@@ -580,7 +602,7 @@ export const StepCard: React.FC<StepCardProps> = ({
             <div className="space-y-3 p-4 rounded-lg bg-zinc-100/90 dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 font-mono">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
                 <div className="flex items-center space-x-2">
-                  <Activity className="w-4 h-4 text-amber-500" />
+                  <Activity className="w-4 h-4 text-slate-900 dark:text-slate-100" />
                   <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
                     Automated Verification Pipeline
                   </span>
@@ -592,7 +614,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                   <span className="text-zinc-600 dark:text-zinc-400 text-[11px]">
                     Readiness Score:
                   </span>
-                  <span className="px-2 py-0.5 rounded font-bold bg-amber-500/10 text-amber-500 border border-amber-500/30">
+                  <span className="px-2 py-0.5 rounded font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                     {migrationContext.readiness_score} / 100
                   </span>
                 </div>
@@ -610,30 +632,36 @@ export const StepCard: React.FC<StepCardProps> = ({
                       onClick={() => setExpandedAgent(expandedAgent === "syntax_compilation" ? null : "syntax_compilation")}
                       className={`p-2.5 rounded border cursor-pointer transition-all ${
                         expandedAgent === "syntax_compilation"
-                          ? "ring-1 ring-amber-500 bg-amber-500/5"
+                          ? "ring-1 ring-indigo-500 bg-indigo-500/5"
                           : "bg-white dark:bg-zinc-950/70 hover:border-zinc-400 dark:hover:border-zinc-700"
                       } ${
                         isPassed
                           ? "border-emerald-500/30"
                           : isWarn
-                          ? "border-amber-500/30"
+                          ? "border-slate-200 dark:border-slate-800"
                           : "border-red-500/40"
                       }`}
                     >
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[11px] font-bold text-zinc-800 dark:text-zinc-200">
-                          Compilation
+                          {res?.metrics?.rust_compiler_verified ? "Compilation" : "Static Pre-Check"}
                         </span>
                         {isPassed ? (
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                         ) : isWarn ? (
-                          <TriangleAlert className="w-3.5 h-3.5 text-amber-500" />
+                          <TriangleAlert className="w-3.5 h-3.5 text-slate-900 dark:text-slate-100" />
                         ) : (
                           <AlertCircle className="w-3.5 h-3.5 text-red-500" />
                         )}
                       </div>
                       <div className="text-[10px] text-zinc-500 dark:text-zinc-400 space-y-0.5 font-sans">
-                        <div>Compilable: {res?.metrics?.compilable ? "Yes" : "No"}</div>
+                        <div>
+                          {res?.metrics?.rust_compiler_verified
+                            ? "Rustc: Verified"
+                            : res?.metrics?.static_syntax_ok ?? res?.metrics?.compilable
+                            ? "Static Syntax: OK"
+                            : "Static Syntax: Failed"}
+                        </div>
                         <div>Errors: {res?.metrics?.syntax_errors ?? 0}</div>
                       </div>
                     </div>
@@ -650,13 +678,13 @@ export const StepCard: React.FC<StepCardProps> = ({
                       onClick={() => setExpandedAgent(expandedAgent === "semantic_equivalence" ? null : "semantic_equivalence")}
                       className={`p-2.5 rounded border cursor-pointer transition-all ${
                         expandedAgent === "semantic_equivalence"
-                          ? "ring-1 ring-amber-500 bg-amber-500/5"
+                          ? "ring-1 ring-indigo-500 bg-indigo-500/5"
                           : "bg-white dark:bg-zinc-950/70 hover:border-zinc-400 dark:hover:border-zinc-700"
                       } ${
                         isPassed
                           ? "border-emerald-500/30"
                           : isWarn
-                          ? "border-amber-500/30"
+                          ? "border-slate-200 dark:border-slate-800"
                           : "border-red-500/40"
                       }`}
                     >
@@ -667,7 +695,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                         {isPassed ? (
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                         ) : isWarn ? (
-                          <TriangleAlert className="w-3.5 h-3.5 text-amber-500" />
+                          <TriangleAlert className="w-3.5 h-3.5 text-slate-900 dark:text-slate-100" />
                         ) : (
                           <AlertCircle className="w-3.5 h-3.5 text-red-500" />
                         )}
@@ -690,13 +718,13 @@ export const StepCard: React.FC<StepCardProps> = ({
                       onClick={() => setExpandedAgent(expandedAgent === "architecture_framework" ? null : "architecture_framework")}
                       className={`p-2.5 rounded border cursor-pointer transition-all ${
                         expandedAgent === "architecture_framework"
-                          ? "ring-1 ring-amber-500 bg-amber-500/5"
+                          ? "ring-1 ring-indigo-500 bg-indigo-500/5"
                           : "bg-white dark:bg-zinc-950/70 hover:border-zinc-400 dark:hover:border-zinc-700"
                       } ${
                         isPassed
                           ? "border-emerald-500/30"
                           : isWarn
-                          ? "border-amber-500/30"
+                          ? "border-slate-200 dark:border-slate-800"
                           : "border-red-500/40"
                       }`}
                     >
@@ -707,7 +735,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                         {isPassed ? (
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                         ) : isWarn ? (
-                          <TriangleAlert className="w-3.5 h-3.5 text-amber-500" />
+                          <TriangleAlert className="w-3.5 h-3.5 text-slate-900 dark:text-slate-100" />
                         ) : (
                           <AlertCircle className="w-3.5 h-3.5 text-red-500" />
                         )}
@@ -730,13 +758,13 @@ export const StepCard: React.FC<StepCardProps> = ({
                       onClick={() => setExpandedAgent(expandedAgent === "security" ? null : "security")}
                       className={`p-2.5 rounded border cursor-pointer transition-all ${
                         expandedAgent === "security"
-                          ? "ring-1 ring-amber-500 bg-amber-500/5"
+                          ? "ring-1 ring-indigo-500 bg-indigo-500/5"
                           : "bg-white dark:bg-zinc-950/70 hover:border-zinc-400 dark:hover:border-zinc-700"
                       } ${
                         isPassed
                           ? "border-emerald-500/30"
                           : isWarn
-                          ? "border-amber-500/30"
+                          ? "border-slate-200 dark:border-slate-800"
                           : "border-red-500/40"
                       }`}
                     >
@@ -747,7 +775,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                         {isPassed ? (
                           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
                         ) : isWarn ? (
-                          <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
+                          <ShieldAlert className="w-3.5 h-3.5 text-slate-900 dark:text-slate-100" />
                         ) : (
                           <ShieldAlert className="w-3.5 h-3.5 text-red-500" />
                         )}
@@ -770,13 +798,13 @@ export const StepCard: React.FC<StepCardProps> = ({
                       onClick={() => setExpandedAgent(expandedAgent === "migration_completeness" ? null : "migration_completeness")}
                       className={`p-2.5 rounded border cursor-pointer transition-all ${
                         expandedAgent === "migration_completeness"
-                          ? "ring-1 ring-amber-500 bg-amber-500/5"
+                          ? "ring-1 ring-indigo-500 bg-indigo-500/5"
                           : "bg-white dark:bg-zinc-950/70 hover:border-zinc-400 dark:hover:border-zinc-700"
                       } ${
                         isPassed
                           ? "border-emerald-500/30"
                           : isWarn
-                          ? "border-amber-500/30"
+                          ? "border-slate-200 dark:border-slate-800"
                           : "border-red-500/40"
                       }`}
                     >
@@ -787,7 +815,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                         {isPassed ? (
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                         ) : isWarn ? (
-                          <TriangleAlert className="w-3.5 h-3.5 text-amber-500" />
+                          <TriangleAlert className="w-3.5 h-3.5 text-slate-900 dark:text-slate-100" />
                         ) : (
                           <AlertCircle className="w-3.5 h-3.5 text-red-500" />
                         )}
@@ -835,7 +863,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                               issue.severity === "critical"
                                 ? "bg-red-50/50 dark:bg-red-950/20 border-red-200 dark:border-red-900 text-red-700 dark:text-red-300"
                                 : issue.severity === "warning"
-                                ? "bg-amber-50/50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900 text-amber-700 dark:text-amber-300"
+                                ? "bg-slate-100 dark:bg-slate-800/60 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200"
                                 : "bg-blue-50/50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300"
                             }`}
                           >
@@ -867,7 +895,7 @@ export const StepCard: React.FC<StepCardProps> = ({
                   </span>
                   {migrationContext.readiness_breakdown.details.map((detail, idx) => (
                     <div key={idx} className="flex items-start gap-1">
-                      <span className="text-amber-500 font-bold">•</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold">•</span>
                       <span>{detail}</span>
                     </div>
                   ))}

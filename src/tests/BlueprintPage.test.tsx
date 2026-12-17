@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
@@ -79,6 +79,7 @@ describe("BlueprintPage Component Tests", () => {
       viewedSteps: {},
       expandedSteps: [],
       isSimulatingApiError: false,
+      notifications: [],
     });
   });
 
@@ -138,19 +139,44 @@ describe("BlueprintPage Component Tests", () => {
     });
   });
 
-  it("5. Bulk-approve ('Approve All') is disabled until all steps are reviewed", async () => {
+  it("5. Bulk-approve ('Approve All') guards untransformed steps and opens confirmation once transformed", async () => {
+    const { getBlueprint } = await import("../api/client");
+    const mockGetBlueprint = vi.mocked(getBlueprint);
+
+    // First simulate a blueprint whose steps lack transformed target code
+    mockGetBlueprint.mockResolvedValueOnce({
+      project_id: "proj-payment-gateway",
+      steps: [
+        {
+          id: "step-1",
+          file_or_module: "pom.xml",
+          what_changes: "Upgrade Java target version to 21",
+          why: "Baseline migration step",
+          target_pattern: "Click 'Transform Step' to generate Rust",
+          risk_level: "high",
+          depends_on: [],
+          status: "pending",
+        },
+      ],
+    });
+
     renderBlueprintPage();
 
     const bulkApproveBtn = await screen.findByTestId("approve-all-btn");
-    // Initially unreviewed steps exist, so bulk approve is disabled
-    expect(bulkApproveBtn).toBeDisabled();
+    expect(bulkApproveBtn).not.toBeDisabled();
+    fireEvent.click(bulkApproveBtn);
 
-    // Click 'Mark All Reviewed' button to mark all steps viewed in Zustand store
-    const markAllBtn = screen.getByTestId("mark-all-viewed-btn");
-    fireEvent.click(markAllBtn);
+    // Untransformed steps block the modal and emit a warning notification
+    expect(screen.queryByText("Confirm Final Transformation Plan Submission")).not.toBeInTheDocument();
+    expect(
+      useUiStore.getState().notifications.some((n) => n.message.includes("Run Transform All before approving all steps."))
+    ).toBe(true);
 
-    await waitFor(() => {
-      expect(bulkApproveBtn).not.toBeDisabled();
-    });
+    // Once transformed code exists in the default mock, Approve All opens the confirmation modal
+    cleanup();
+    renderBlueprintPage();
+    const readyBulkBtn = await screen.findByTestId("approve-all-btn");
+    fireEvent.click(readyBulkBtn);
+    expect(await screen.findByText("Confirm Final Transformation Plan Submission")).toBeInTheDocument();
   });
 });

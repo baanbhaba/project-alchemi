@@ -126,6 +126,9 @@ export const ConflictSchema = z.object({
   core_position: z.string(),
   impact_position: z.string(),
   resolved: z.boolean(),
+  severity: z.enum(["low", "medium", "high"]).optional(),
+  resolution_strategy: z.string().optional(),
+  auto_mitigated: z.boolean().optional(),
 });
 
 export const ConsensusResultSchema = z.object({
@@ -133,6 +136,8 @@ export const ConsensusResultSchema = z.object({
   conflicts: z.array(ConflictSchema),
   unified_confidence: z.number().min(0).max(1),
   should_iterate_again: z.boolean(),
+  summary: z.string().optional(),
+  evidence_tags: z.array(z.string()).optional(),
 });
 
 export const ReadinessScoreBreakdownSchema = z.object({
@@ -148,6 +153,9 @@ export const ReadinessScoreBreakdownSchema = z.object({
 export const ReadinessScoreSchema = z.object({
   overall: z.number().min(0).max(100),
   breakdown: ReadinessScoreBreakdownSchema,
+  gate_status: z.enum(["ready", "conditional", "blocked"]).optional(),
+  dimension_notes: z.record(z.string(), z.string()).optional(),
+  blockers: z.array(z.string()).optional(),
 });
 
 export const BlueprintStepStatusSchema = z.enum(["pending", "approved", "rejected"]);

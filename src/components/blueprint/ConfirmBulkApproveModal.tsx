@@ -37,7 +37,7 @@ export const ConfirmBulkApproveModal: React.FC<ConfirmBulkApproveModalProps> = (
             type="button"
             onClick={onConfirm}
             disabled={isSubmitting}
-            className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-black text-xs font-bold rounded font-mono transition-colors disabled:opacity-50"
+            className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
           >
             {isSubmitting ? "Submitting Plan..." : "Execute Transformation"}
           </button>
@@ -45,10 +45,10 @@ export const ConfirmBulkApproveModal: React.FC<ConfirmBulkApproveModalProps> = (
       }
     >
       <div className="space-y-3 text-xs text-zinc-700 dark:text-zinc-300">
-        <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded flex items-start space-x-2 text-amber-800 dark:text-amber-300">
-          <TriangleAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+        <div className="p-3 bg-slate-100 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-lg flex items-start space-x-2 text-slate-700 dark:text-slate-300">
+          <TriangleAlert className="w-4 h-4 text-slate-600 dark:text-slate-400 shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <h4 className="font-bold text-amber-900 dark:text-amber-200 font-mono">Point of No Return</h4>
+            <h4 className="font-semibold text-slate-900 dark:text-slate-100">Point of No Return</h4>
             <p className="leading-relaxed font-sans">
               You are approving <strong>{stepCount} step(s)</strong> that will modify{" "}
               <strong>{fileCount} file(s)</strong>. Once submitted, the EMA Transformation Agent will execute code rewriting.

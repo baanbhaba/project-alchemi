@@ -3,7 +3,10 @@ import type {
   VerificationResult,
   VerificationReadinessBreakdown,
 } from "../../types/contracts";
-import { validateRustSyntaxAndCompilation } from "./syntaxCompilationValidator";
+import {
+  validateRustSyntaxAndCompilation,
+  validateRustSyntaxAndCompilationWithToolchain,
+} from "./syntaxCompilationValidator";
 import { validateSemanticEquivalence } from "./semanticEquivalenceValidator";
 import { validateArchitectureAndFramework } from "./architectureValidator";
 import { validateSecurity } from "./securityValidator";
@@ -11,6 +14,7 @@ import { validateMigrationCompleteness } from "./completenessValidator";
 
 export {
   validateRustSyntaxAndCompilation,
+  validateRustSyntaxAndCompilationWithToolchain,
   validateSemanticEquivalence,
   validateArchitectureAndFramework,
   validateSecurity,
@@ -32,13 +36,11 @@ export async function runAllVerificationAgents(
 
   // Execute all 5 verification validators in parallel with complete isolation
   const tasks = [
-    Promise.resolve().then(() =>
-      validateRustSyntaxAndCompilation(rustCode, {
-        fileName,
-        cargoToml: options.cargoToml,
-        relatedFiles: options.relatedFiles,
-      })
-    ),
+    validateRustSyntaxAndCompilationWithToolchain(rustCode, {
+      fileName,
+      cargoToml: options.cargoToml,
+      relatedFiles: options.relatedFiles,
+    }),
     Promise.resolve().then(() =>
       validateSemanticEquivalence(javaCode, rustCode, fileName)
     ),

@@ -20,43 +20,53 @@
 
 @layer base {
   :root {
-    --bg-main: #f8f6f0;
+    --bg-main: #f8fafc;
     --bg-surface: #ffffff;
-    --bg-surface-elevated: #f1ede4;
-    --border-ink: #181c24;
-    --border-subtle: #e2dcd0;
-    --border-emphasis: #181c24;
-    --text-primary: #181c24;
-    --text-secondary: #4b5563;
-    --text-muted: #6b7280;
-    --accent-saffron: #f59e0b;
-    --accent-terracotta: #c2410c;
+    --bg-surface-elevated: #f1f5f9;
+    --border-ink: #cbd5e1;
+    --border-subtle: #e2e8f0;
+    --border-emphasis: #94a3b8;
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+    --accent-primary: #0f172a;
+    --accent-primary-hover: #1e293b;
+    --accent-saffron: #334155;
+    --accent-terracotta: #475569;
     --accent-deeprose: #be123c;
-    --accent-turmeric: #d4a017;
-    --accent-indigo: #475569;
-    --shadow-solid: 3px 3px 0px #181c24;
-    --shadow-solid-lg: 5px 5px 0px #181c24;
-    --shadow-solid-sm: 2px 2px 0px #181c24;
+    --accent-turmeric: #475569;
+    --accent-indigo: #0f172a;
+    --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+    --shadow-md: 0 4px 6px -1px rgb(15 23 42 / 0.06), 0 2px 4px -2px rgb(15 23 42 / 0.04);
+    --shadow-lg: 0 10px 15px -3px rgb(15 23 42 / 0.08), 0 4px 6px -4px rgb(15 23 42 / 0.04);
+    --shadow-solid: var(--shadow-sm);
+    --shadow-solid-lg: var(--shadow-md);
+    --shadow-solid-sm: var(--shadow-sm);
   }
 
   .dark {
-    --bg-main: #0d1117;
-    --bg-surface: #161b22;
-    --bg-surface-elevated: #21262d;
-    --border-ink: #30363d;
-    --border-subtle: #21262d;
-    --border-emphasis: #484f58;
-    --text-primary: #f0f6fc;
-    --text-secondary: #8b949e;
-    --text-muted: #6e7681;
-    --accent-saffron: #f59e0b;
-    --accent-terracotta: #ea580c;
+    --bg-main: #0b0f19;
+    --bg-surface: #111827;
+    --bg-surface-elevated: #1e293b;
+    --border-ink: #334155;
+    --border-subtle: #1e293b;
+    --border-emphasis: #475569;
+    --text-primary: #f8fafc;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+    --accent-primary: #f8fafc;
+    --accent-primary-hover: #e2e8f0;
+    --accent-saffron: #94a3b8;
+    --accent-terracotta: #94a3b8;
     --accent-deeprose: #f43f5e;
-    --accent-turmeric: #fbbf24;
-    --accent-indigo: #60a5fa;
-    --shadow-solid: 3px 3px 0px #010409;
-    --shadow-solid-lg: 5px 5px 0px #010409;
-    --shadow-solid-sm: 2px 2px 0px #010409;
+    --accent-turmeric: #94a3b8;
+    --accent-indigo: #f8fafc;
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.25);
+    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.35), 0 2px 4px -2px rgb(0 0 0 / 0.25);
+    --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.45), 0 4px 6px -4px rgb(0 0 0 / 0.3);
+    --shadow-solid: var(--shadow-sm);
+    --shadow-solid-lg: var(--shadow-md);
+    --shadow-solid-sm: var(--shadow-sm);
   }
 
   body {
@@ -64,20 +74,22 @@
     color: var(--text-primary);
     font-family: var(--font-sans);
     font-size: 14px;
-    line-height: 1.55;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     letter-spacing: -0.01em;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-sans);
-    font-weight: 800;
-    letter-spacing: -0.02em;
+    font-weight: 700;
+    letter-spacing: -0.025em;
   }
 
   .font-brand {
-    font-family: "Anton", sans-serif;
-    letter-spacing: 0.05em;
+    font-family: var(--font-sans);
+    font-weight: 800;
+    letter-spacing: -0.03em;
   }
 
   .font-editorial {
@@ -89,40 +101,60 @@
   }
 }
 
-/* Neo-Brutalist Clean Surface Cards */
+/* Corporate Clean Surface Cards & Controls */
+.corp-card,
 .brutal-card {
   background-color: var(--bg-surface);
-  border: 2px solid var(--border-ink);
-  box-shadow: var(--shadow-solid);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
 
+.corp-card:hover,
 .brutal-card:hover {
-  transform: translate(-1px, -1px);
-  box-shadow: var(--shadow-solid-lg);
+  border-color: var(--border-ink);
+  box-shadow: var(--shadow-md);
 }
 
+.corp-btn,
 .brutal-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
+  gap: 0.5rem;
+  font-weight: 600;
   font-size: 0.8125rem;
-  letter-spacing: 0.01em;
-  border: 2px solid var(--border-ink);
-  box-shadow: var(--shadow-solid-sm);
-  transition: all 0.1s ease-in-out;
+  line-height: 1;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-ink);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
   cursor: pointer;
 }
 
+.corp-btn:hover,
 .brutal-btn:hover {
-  transform: translate(-1px, -1px);
-  box-shadow: var(--shadow-solid);
+  background-color: var(--bg-surface-elevated);
+  border-color: var(--border-emphasis);
 }
 
+.corp-btn:active,
 .brutal-btn:active {
-  transform: translate(1px, 1px);
-  box-shadow: 0px 0px 0px var(--border-ink);
+  transform: scale(0.985);
+}
+
+.corp-btn-primary {
+  background-color: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.corp-btn-primary:hover {
+  background-color: var(--accent-primary-hover);
+  border-color: var(--accent-primary-hover);
 }
 
 /* Spiced Badges */

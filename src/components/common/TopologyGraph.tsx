@@ -55,8 +55,8 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
             onClick={() => setViewMode("flowchart")}
             className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all ${
               viewMode === "flowchart"
-                ? "bg-amber-500 text-black font-bold shadow-xs"
-                : "text-zinc-500 hover:text-zinc-200"
+                ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-semibold shadow-xs"
+                : "text-slate-500 hover:text-slate-900 dark:hover:text-slate-200"
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -68,8 +68,8 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
             onClick={() => setViewMode("topology3d")}
             className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all ${
               viewMode === "topology3d"
-                ? "bg-amber-500 text-black font-bold shadow-xs"
-                : "text-zinc-500 hover:text-zinc-200"
+                ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-semibold shadow-xs"
+                : "text-slate-500 hover:text-slate-900 dark:hover:text-slate-200"
             }`}
           >
             <Network className="w-3.5 h-3.5" />
@@ -91,7 +91,7 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
             <div className="absolute inset-0 bg-[radial-gradient(#a1a1aa_1px,transparent_1px)] dark:bg-[radial-gradient(#3f3f46_1px,transparent_1px)] [background-size:16px_16px] opacity-20 pointer-events-none" />
 
             <div className="flex items-center justify-between text-[10px] text-zinc-500 z-10">
-              <span className="flex items-center space-x-1 font-bold text-amber-600 dark:text-amber-500">
+              <span className="flex items-center space-x-1 font-semibold text-slate-700 dark:text-slate-300">
                 <Box className="w-3.5 h-3.5" />
                 <span>CHAINED TOPOLOGY NODE CANVAS</span>
               </span>
@@ -108,13 +108,13 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
                     onClick={() => setSelectedNode(node.name)}
                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer space-y-1 ${
                       selectedNode === node.name
-                        ? "bg-amber-500/20 border-amber-500 text-amber-700 dark:text-amber-300 ring-2 ring-amber-500/50 scale-105"
+                        ? "bg-indigo-500/10 border-indigo-500 text-indigo-700 dark:text-indigo-300 ring-2 ring-indigo-500/40 scale-105"
                         : "bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200"
                     }`}
                   >
                     <div className="flex items-center justify-between space-x-3 text-xs font-bold">
                       <span>{node.name}</span>
-                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-amber-400 font-mono">
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono">
                         {node.type.replace("_", " ")}
                       </span>
                     </div>
@@ -145,17 +145,20 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
           </div>
 
           {/* Node detail inspector */}
-          {selectedNode && (
-            <div className="p-3 bg-zinc-900 border border-amber-500/30 rounded-lg space-y-1 text-xs animate-in fade-in">
-              <div className="flex items-center space-x-2 text-amber-400 font-bold">
-                <Cpu className="w-3.5 h-3.5" />
-                <span>Node Inspector &mdash; {selectedNode}</span>
+          {selectedNode && (() => {
+            const nodeObj = graphNodes.find((n) => n.name === selectedNode);
+            return (
+              <div className="p-3 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg space-y-1 text-xs">
+                <div className="flex items-center space-x-2 text-slate-900 dark:text-slate-100 font-bold">
+                  <Cpu className="w-3.5 h-3.5" />
+                  <span>Node Inspector &mdash; {selectedNode}</span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 font-sans">
+                  Detected module/class <code className="text-slate-900 dark:text-slate-200">{selectedNode}</code> ({nodeObj ? nodeObj.type.replace("_", " ") : "java class"}) ➔ Rust struct <code className="text-slate-900 dark:text-slate-200">{selectedNode}</code>.
+                </p>
               </div>
-              <p className="text-[11px] text-zinc-400 font-sans">
-                Mapped from Java class <code className="text-zinc-200">{selectedNode}</code> to Rust struct <code className="text-amber-300">{selectedNode}Service</code>.
-              </p>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
     </div>

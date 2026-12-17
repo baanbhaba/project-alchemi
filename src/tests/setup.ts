@@ -2,6 +2,26 @@ import "@testing-library/jest-dom";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
+// Node 26+ omits window.localStorage methods unless --localstorage-file is passed
+const createMemoryStorage = (): Storage => {
+  let store: Record<string, string> = {};
+  return {
+    getItem: (key: string) => (key in store ? store[key] : null),
+    setItem: (key: string, val: string) => { store[key] = String(val); },
+    removeItem: (key: string) => { delete store[key]; },
+    clear: () => { store = {}; },
+    key: (idx: number) => Object.keys(store)[idx] ?? null,
+    get length() { return Object.keys(store).length; },
+  };
+};
+
+if (typeof globalThis.localStorage === "undefined" || typeof globalThis.localStorage?.clear !== "function") {
+  Object.defineProperty(globalThis, "localStorage", { value: createMemoryStorage(), configurable: true });
+}
+if (typeof globalThis.sessionStorage === "undefined" || typeof globalThis.sessionStorage?.clear !== "function") {
+  Object.defineProperty(globalThis, "sessionStorage", { value: createMemoryStorage(), configurable: true });
+}
+
 try {
   process.loadEnvFile?.();
 } catch {}
@@ -65,12 +85,6 @@ globalThis.fetch = async function (input: RequestInfo | URL, init?: RequestInit)
         architecture_summary: "Payment controller using Spring Boot RestController with processPayment endpoint.",
         confidence: 0.95,
       });
-    } else if (systemPrompt.toUpperCase().includes("CODE MIGRATION ENGINE") || systemPrompt.includes("Rust Axum")) {
-      const userPrompt = messages.find((m: any) => m.role === "user")?.content || "";
-      const javaMatch = userPrompt.match(/(?:public\s+)?(?:class|interface|record)\s+[\s\S]*/);
-      const codeToConvert = javaMatch ? javaMatch[0] : userPrompt;
-      const { generateRustCodeFromJava } = await import("../server/rustGenerator.js");
-      content = generateRustCodeFromJava(codeToConvert);
     } else if (systemPrompt.includes("Blueprint Agent")) {
       content = JSON.stringify({
         project_id: "billing-service",
@@ -87,6 +101,12 @@ globalThis.fetch = async function (input: RequestInfo | URL, init?: RequestInit)
           },
         ],
       });
+    } else if (systemPrompt.toUpperCase().includes("CODE MIGRATION ENGINE") || systemPrompt.includes("Rust Axum")) {
+      const userPrompt = messages.find((m: any) => m.role === "user")?.content || "";
+      const javaMatch = userPrompt.match(/(?:public\s+)?(?:class|interface|record)\s+[\s\S]*/);
+      const codeToConvert = javaMatch ? javaMatch[0] : userPrompt;
+      const { generateRustCodeFromJava } = await import("../server/rustGenerator.js");
+      content = generateRustCodeFromJava(codeToConvert);
     } else {
       content = "Mock response from NVIDIA Llama 3.1 70B Instruct";
     }

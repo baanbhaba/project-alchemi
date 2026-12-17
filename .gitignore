@@ -24,6 +24,8 @@ target
 
 
 # ── Logs ───────────────────────────────────────────────────────────────────────
+agy logs
+agy_*.md
 logs
 *.log
 npm-debug.log*
@@ -41,4 +43,3 @@ lerna-debug.log*
 *.njsproj
 *.sln
 *.sw?
-.vercel

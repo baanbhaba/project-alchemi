@@ -1,7 +1,10 @@
 import { fetchApi } from "./client";
 import { getProjectSourceCode } from "./project";
-import { updateBlueprintStep } from "./review";
+import { transpileJavaToRust } from "../lib/deterministicTranspiler";
+import { useAuthStore } from "../store/useAuthStore";
+import { updateBlueprintStep, getBlueprint } from "./review";
 import { sanitizeRustCode } from "../utils/exportRustCode";
+import { DEFAULT_AI_MODEL, resolveAiEndpoint } from "./nvidiaEngine";
 
 export interface TransformationResponse {
   step_id: string;
@@ -83,6 +86,22 @@ export const triggerTransformation = async (
     javaCode = Object.values(sourceCodeMap).join("\n") || "";
   }
 
+  // Local deterministic mode (no external AI calls / zero credits)
+  const useLocal =
+    typeof localStorage !== "undefined"
+      ? localStorage.getItem("alchemi_local_mode") !== "false"
+      : import.meta.env.VITE_USE_LOCAL_TRANSPILER !== "false";
+
+  if (useLocal && javaCode.trim()) {
+    const rustCode = transpileJavaToRust(javaCode, fileOrCode || stepId);
+    saveTransformedCode(projectId, stepId, rustCode);
+    return {
+      step_id: stepId,
+      status: "completed",
+      transformed_code: rustCode,
+    };
+  }
+
   if (!isJavaSourceCode(javaCode)) {
     return {
       step_id: stepId,
@@ -91,82 +110,80 @@ export const triggerTransformation = async (
     };
   }
 
-  const FALLBACK_NVIDIA_KEY = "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";
+  const { devApiKey: devKey, devBaseUrl } = useAuthStore.getState();
+  let configuredModel = DEFAULT_AI_MODEL;
+  try {
+    if (typeof localStorage !== "undefined") {
+      configuredModel = localStorage.getItem("alchemi_ai_model") || DEFAULT_AI_MODEL;
+    }
+  } catch {}
+
+  const isWebService = /@(?:RestController|Controller|RequestMapping|GetMapping|PostMapping|SpringBootApplication)\b|HttpServlet/.test(javaCode);
+
+  const webMigrationGuidance = isWebService
+    ? `\n5. SPRING BOOT & REST SERVICE MIGRATION (AXUM 0.7):
+   - Translate Spring @RestController, @RequestMapping, @GetMapping, @PostMapping, @PutMapping, @DeleteMapping into Axum 0.7 routers (Router::new().route(...)), handler functions (axum::extract::Json, axum::extract::State), and axum::response::IntoResponse.
+   - Translate dependency injection (@Autowired, service fields) into Axum application state: Arc<AppState> using axum::extract::State.`
+    : `\n5. LIBRARY / DOMAIN SERVICE MIGRATION:
+   - Translate classes cleanly into idiomatic Rust library modules and structs without injecting unused HTTP servers or Axum routers.`;
+
   const migrationPayload = {
-    model: "minimaxai/minimax-m3.1-flash",
+    model: configuredModel,
     messages: [
       {
         role: "system",
-        content: `You are the ALCHEMI CODE MIGRATION ENGINE. Your sole purpose is to convert legacy Java source code (Java 8–21, Spring Boot, Java EE) into modern, idiomatic, 100% production-ready Rust code, primarily using Axum 0.7 and the Tokio asynchronous runtime.
+        content: `You are the ALCHEMI CODE MIGRATION ENGINE. Convert the provided Java source code into modern, idiomatic, compilable Rust code.
 
 CRITICAL ARCHITECTURAL CONSTRAINTS:
 1. OUTPUT ONLY PURE, VALID, COMPILABLE RUST SOURCE CODE.
-2. ABSOLUTELY ZERO COMMENTS (no //, no /* */, no doc comments, no "// Note:", no disclaimer comments).
-3. NO MARKDOWN FENCES (no \`\`\`rust or \`\`\`). Output pure Rust code only. No introductory, explanatory, or conversational text.
-4. PRESERVE FULL BUSINESS LOGIC AND METHOD BEHAVIOR:
+2. NO MARKDOWN FENCES (no \`\`\`rust or \`\`\`) and NO conversational prose.
+3. PRESERVE FULL BUSINESS LOGIC AND METHOD BEHAVIOR:
    - Translate all classes, records, interfaces, fields, methods, algorithms, calculations, conditional statements, and loops.
    - NEVER replace method bodies with placeholder "println!" statements or dummy "todo!()". Implement the actual logic.
-   - NEVER generate interactive console stdin prompts (NO "print!(\\"Enter...\\")", NO "io::stdin().read_line()", NO terminal input prompts).
-5. SPRING BOOT & REST SERVICE MIGRATION (AXUM 0.7):
-   - Translate Spring @RestController, @RequestMapping, @GetMapping, @PostMapping, @PutMapping, @DeleteMapping into Axum 0.7 routers (Router::new().route(...)), handler functions (axum::extract::Json, axum::extract::State), and axum::response::IntoResponse.
-   - Translate dependency injection (@Autowired, service fields) into Axum application state: Arc<AppState> using axum::extract::State.
-   - Preserve all JSON request/response contracts and data structures with serde::Serialize and serde::Deserialize.
-6. DOMAIN SERVICES, ENTITIES & COLLECTIONS:
+4. DOMAIN SERVICES, ENTITIES & COLLECTIONS:
    - Translate classes to idiomatic Rust structs with #[derive(Debug, Clone, Serialize, Deserialize)].
    - Implement methods on impl blocks with appropriate ownership (&self, &mut self, Self).
    - Convert legacy collections and APIs:
      * Vector<T> -> Vec<T>
      * Hashtable<K, V> -> std::collections::HashMap<K, V>
      * ArrayList<T> -> Vec<T>
-     * Date / Calendar -> chrono::DateTime<chrono::Utc> or chrono::NaiveDateTime
+     * Date / Calendar -> chrono::DateTime<chrono::Utc> or explicit timestamps
      * StringBuffer / StringBuilder -> String
-     * Thread.sleep() -> tokio::time::sleep()
-   - Translate exceptions and error handling into Rust Result<T, E> using the ? operator.
-7. SERVICE ENTRYPOINT:
-   - When generating an executable microservice, provide an asynchronous Axum/Tokio main function:
-     #[tokio::main]
-     async fn main() -> Result<(), Box<dyn std::error::Error>> {
-         let state = std::sync::Arc::new(AppState::new());
-         let app = create_router(state);
-         let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await?;
-         axum::serve(listener, app).await?;
-         Ok(())
-     }`,
+   - Translate checked exceptions into Rust Result<T, E> using ? propagation.${webMigrationGuidance}`,
       },
       {
         role: "user",
-        content: `Directly convert the following Java code into pure, idiomatic Rust code with zero comments, zero markdown fences, and zero explanatory notes. Output pure Rust code only:\n\n${javaCode}`,
+        content: `Directly convert the following Java code into pure, idiomatic Rust code with zero markdown fences and zero explanatory notes. Output pure Rust code only:\n\n${javaCode}`,
       },
     ],
     temperature: 0.1,
     max_tokens: 4096,
   };
 
-  // Strategy 1: Edge rewrite in browser (no 60s lambda execution limits)
-  if (typeof window !== "undefined") {
-    try {
-      const edgeRes = await fetch("/nvidia-api/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${FALLBACK_NVIDIA_KEY}`,
-        },
-        body: JSON.stringify(migrationPayload),
-      });
+  if (typeof window !== "undefined" && devKey) {
+    const endpoint = resolveAiEndpoint(devBaseUrl, true);
+    const edgeRes = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${devKey}`,
+      },
+      body: JSON.stringify(migrationPayload),
+    });
 
-      if (edgeRes.ok) {
-        const edgeData = await edgeRes.json();
-        const rawCode = edgeData.choices?.[0]?.message?.content || "";
-        if (rawCode && rawCode.trim().length > 0) {
-          const cleanCode = sanitizeRustCode(rawCode);
-          saveTransformedCode(projectId, stepId, cleanCode);
-          updateBlueprintStep(projectId, stepId, { target_pattern: cleanCode }).catch(() => {});
-          return { step_id: stepId, transformed_code: cleanCode, status: "completed" };
-        }
-      }
-    } catch (edgeErr) {
-      console.warn("[TRANSFORM] Edge proxy attempt failed, falling back to server-side AI proxy:", edgeErr);
+    if (!edgeRes.ok) {
+      const errBody = await edgeRes.text().catch(() => edgeRes.statusText);
+      throw new Error(`Configured AI endpoint returned HTTP ${edgeRes.status}: ${errBody}`);
     }
+    const edgeData = await edgeRes.json();
+    const rawCode = edgeData.choices?.[0]?.message?.content || edgeData.choices?.[0]?.message?.reasoning_content || "";
+    if (!rawCode || !rawCode.trim()) {
+      throw new Error("Configured AI endpoint returned an empty Rust code response.");
+    }
+    const cleanCode = sanitizeRustCode(rawCode);
+    saveTransformedCode(projectId, stepId, cleanCode);
+    updateBlueprintStep(projectId, stepId, { target_pattern: cleanCode }).catch(() => {});
+    return { step_id: stepId, transformed_code: cleanCode, status: "completed" };
   }
 
   // Strategy 2: Server-side AI proxy (/api/v1/ai/chat)
@@ -207,14 +224,24 @@ CRITICAL ARCHITECTURAL CONSTRAINTS:
 export const getTransformationStatus = async (
   projectId: string
 ): Promise<{ stage: string; progress: number }> => {
-  try {
-    return await fetchApi<{ stage: string; progress: number }>(
-      `/projects/${projectId}/transform/status`
-    );
-  } catch {
+  const isLocal =
+    typeof localStorage !== "undefined" ? localStorage.getItem("alchemi_local_mode") !== "false" : true;
+  if (isLocal) {
+    const bp = await getBlueprint(projectId).catch(() => null);
+    const total = bp?.steps?.length || 0;
+    const completed = bp?.steps?.filter((s) => Boolean(getTransformedCode(projectId, s.id))).length || 0;
+    if (total > 0) {
+      return {
+        stage: completed >= total ? "completed" : "transforming",
+        progress: Math.round((completed / total) * 100),
+      };
+    }
     return {
-      stage: "transforming",
-      progress: 100,
+      stage: getTransformedCode(projectId) ? "completed" : "pending",
+      progress: getTransformedCode(projectId) ? 100 : 0,
     };
   }
+  return await fetchApi<{ stage: string; progress: number }>(
+    `/projects/${projectId}/transform/status`
+  );
 };

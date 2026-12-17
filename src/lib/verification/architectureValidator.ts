@@ -128,10 +128,14 @@ export function validateArchitectureAndFramework(
     status = "warning";
   }
 
+  const dynamicConfidence = Number(
+    Math.max(0.45, Math.min(0.94, 0.78 + (routesDetected > 0 || handlersDetected > 0 ? 0.1 : 0) - criticalCount * 0.12 - warningCount * 0.05)).toFixed(2)
+  );
+
   return {
     agent: "architecture_framework",
     status,
-    confidence: 0.94,
+    confidence: dynamicConfidence,
     issues,
     metrics: {
       routes_detected: routesDetected,

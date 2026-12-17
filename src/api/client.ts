@@ -84,7 +84,7 @@ export async function fetchApi<T>(
   if (text.trim().startsWith("<") || (contentType && !contentType.includes("application/json") && text.trim().startsWith("<!DOCTYPE"))) {
     throw new ApiError(
       502,
-      `Backend Request Failed (HTML Fallback): Endpoint '${url}' returned HTML instead of JSON (Vercel SPA rewrite).`,
+      `Backend Request Failed (HTML Fallback): Endpoint '${url}' returned HTML instead of JSON (backend proxy unreachable).`,
       url
     );
   }

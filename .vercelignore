@@ -1,7 +1,0 @@
-node_modules
-dist
-dist-desktop
-target
-**/target
-.git
-*.log

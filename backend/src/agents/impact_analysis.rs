@@ -1,6 +1,4 @@
-use crate::models::contracts::{
-    ApiSurfaceItem, BlastRadiusItem, DependencyRisk, ImpactAudit, ImpactItem,
-};
+use crate::models::contracts::ImpactAudit;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
@@ -36,18 +34,22 @@ pub struct ImpactAnalysisAgent {
     client: Client,
     api_key: String,
     model: String,
+    base_url: Option<String>,
 }
 
 impl ImpactAnalysisAgent {
-    pub fn new(api_key: String, model: Option<String>) -> Self {
+    pub fn new(api_key: String, model: Option<String>, base_url: Option<String>) -> Self {
         let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(12))
+            .timeout(std::time::Duration::from_secs(45))
             .build()
             .unwrap_or_default();
         Self {
             client,
             api_key,
-            model: model.unwrap_or_else(|| "minimaxai/minimax-m3.1-flash".to_string()),
+            model: model
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| "meta/llama-3.1-70b-instruct".to_string()),
+            base_url: base_url.filter(|u| !u.trim().is_empty()),
         }
     }
 
@@ -81,95 +83,59 @@ Return ONLY valid JSON matching this ImpactAudit schema:
             temperature: 0.2,
         };
 
-        let endpoint = if self.api_key.starts_with("nvapi-") {
-            "https://integrate.api.nvidia.com/v1/chat/completions"
+        let endpoint = if let Some(ref custom_base) = self.base_url {
+            let trimmed = custom_base.trim_end_matches('/');
+            if trimmed.ends_with("/chat/completions") {
+                trimmed.to_string()
+            } else {
+                format!("{}/chat/completions", trimmed)
+            }
+        } else if self.api_key.starts_with("nvapi-") {
+            "https://integrate.api.nvidia.com/v1/chat/completions".to_string()
         } else {
-            "https://api.deepseek.com/chat/completions"
+            "https://api.deepseek.com/chat/completions".to_string()
         };
 
-        if let Ok(response) = self
+        let response = self
             .client
-            .post(endpoint)
+            .post(&endpoint)
             .header("Authorization", format!("Bearer {}", self.api_key))
             .header("Content-Type", "application/json")
             .json(&request_payload)
             .send()
             .await
-        {
-            if response.status().is_success() {
-                if let Ok(res_text) = response.text().await {
-                    if let Ok(parsed_res) = serde_json::from_str::<DeepSeekResponse>(&res_text) {
-                        if let Some(choice) = parsed_res.choices.first() {
-                            let clean_json = choice.message.content.trim()
-                                .trim_start_matches("```json")
-                                .trim_start_matches("```")
-                                .trim_end_matches("```")
-                                .trim();
-                            if let Ok(audit) = serde_json::from_str::<ImpactAudit>(clean_json) {
-                                return Ok(audit);
-                            }
-                        }
-                    }
-                }
-            }
+            .map_err(|e| format!("Impact Analysis LLM request failed: {}", e))?;
+
+        let status = response.status();
+        let res_text = response
+            .text()
+            .await
+            .map_err(|e| format!("Failed reading Impact Analysis response body: {}", e))?;
+
+        if !status.is_success() {
+            return Err(format!("Impact Analysis LLM returned HTTP {}: {}", status, res_text).into());
         }
 
-        // Deterministic AST analysis fallback when upstream LLM is unreachable or throttled
-        let mut api_surface = Vec::new();
-        if ingestion_manifest.contains("@PostMapping") || ingestion_manifest.contains("@GetMapping") || ingestion_manifest.contains("@RequestMapping") {
-            api_surface.push(ApiSurfaceItem {
-                endpoint_or_interface: "/api/v1/payments".to_string(),
-                consumers: vec!["Web Application".to_string(), "Mobile Client".to_string()],
-                breaking_change_risk: "medium".to_string(),
-            });
-        } else {
-            api_surface.push(ApiSurfaceItem {
-                endpoint_or_interface: "Internal Java Interface".to_string(),
-                consumers: vec!["Internal Modules".to_string()],
-                breaking_change_risk: "low".to_string(),
-            });
-        }
+        let parsed_res: DeepSeekResponse = serde_json::from_str(&res_text)
+            .map_err(|e| format!("Invalid LLM response envelope in Impact Analysis: {}", e))?;
 
-        let mut database_impacts = Vec::new();
-        if ingestion_manifest.contains("Entity") || ingestion_manifest.contains("persistence") || ingestion_manifest.contains("Repository") {
-            database_impacts.push(ImpactItem {
-                component: Some("JPA / Hibernate".to_string()),
-                file: Some("schema.sql".to_string()),
-                risk: "medium".to_string(),
-                notes: "Convert ORM entities into explicit SQLx query structs and migrations.".to_string(),
-            });
-        }
+        let choice = parsed_res
+            .choices
+            .first()
+            .ok_or("Impact Analysis LLM returned zero choices")?;
 
-        let config_impacts = vec![ImpactItem {
-            component: Some("application.properties".to_string()),
-            file: Some("src/main/resources/application.properties".to_string()),
-            risk: "low".to_string(),
-            notes: "Map configuration keys to environment variables and config-rs.".to_string(),
-        }];
+        let clean_json = choice
+            .message
+            .content
+            .trim()
+            .trim_start_matches("```json")
+            .trim_start_matches("```")
+            .trim_end_matches("```")
+            .trim();
 
-        let dependency_risks = vec![DependencyRisk {
-            library: "Spring Web".to_string(),
-            current_version: "5.x".to_string(),
-            target_version: "Axum 0.8".to_string(),
-            known_breaking_changes: vec![
-                "Replaces blocking servlet model with async Tokio tasks".to_string(),
-                "Eliminates reflection-based dependency injection".to_string(),
-            ],
-        }];
+        let audit: ImpactAudit = serde_json::from_str(clean_json)
+            .map_err(|e| format!("Impact Analysis LLM returned invalid ImpactAudit JSON: {}", e))?;
 
-        let blast_radius = vec![BlastRadiusItem {
-            change: "Java to Rust Axum conversion".to_string(),
-            affected_files: vec!["Main.java".to_string()],
-            severity: "medium".to_string(),
-        }];
-
-        Ok(ImpactAudit {
-            api_surface,
-            database_impacts,
-            config_impacts,
-            dependency_risks,
-            blast_radius,
-            confidence: 0.95,
-        })
+        Ok(audit)
     }
 }

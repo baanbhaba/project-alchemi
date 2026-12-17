@@ -42,7 +42,7 @@ function FileIcon({ lang, className }: { lang?: string; className?: string }) {
     case "java":
     case "kotlin":
     case "groovy":
-      return <FileCode className={`${cls} text-amber-500`} />;
+      return <FileCode className={`${cls} text-indigo-500 dark:text-indigo-400`} />;
     case "json":
       return <FileJson className={`${cls} text-blue-400`} />;
     case "xml":
@@ -105,9 +105,9 @@ function TreeNode({
             className={`w-3 h-3 text-zinc-400 shrink-0 transition-transform duration-150 ${openDir ? "rotate-90" : ""}`}
           />
           {openDir ? (
-            <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <FolderOpen className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
           ) : (
-            <Folder className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <Folder className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
           )}
           <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300 truncate">
             {node.name}
@@ -140,7 +140,7 @@ function TreeNode({
       onClick={() => onSelectFile(node.path, files[node.path] ?? "")}
       className={`w-full flex items-center space-x-1.5 px-2 py-1 rounded text-left transition-colors ${
         isSelected
-          ? "bg-amber-500/10 border-l-2 border-amber-500 text-zinc-900 dark:text-zinc-100"
+          ? "bg-slate-100 dark:bg-slate-800 border-l-2 border-slate-900 dark:border-slate-100 text-slate-900 dark:text-slate-100"
           : "hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400"
       }`}
       style={{ paddingLeft: `${depth * 12 + 8 + 16}px` }}
@@ -192,7 +192,7 @@ export const FileTreeView: React.FC<FileTreeViewProps> = ({
           <div className="flex items-center space-x-2 text-[10px] text-zinc-400 font-mono">
             <span>{totalFiles} files</span>
             <span>·</span>
-            <span className="text-amber-500">{javaFiles} .java</span>
+            <span className="text-indigo-600 dark:text-indigo-400">{javaFiles} .java</span>
           </div>
         </div>
 
@@ -204,7 +204,7 @@ export const FileTreeView: React.FC<FileTreeViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter files..."
-            className="w-full pl-6 pr-6 py-1 text-xs bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded focus:outline-none focus:border-amber-500 transition-colors text-zinc-800 dark:text-zinc-200 placeholder-zinc-400"
+            className="w-full pl-6 pr-6 py-1 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition-colors text-slate-800 dark:text-slate-200 placeholder-slate-400"
           />
           {searchQuery && (
             <button

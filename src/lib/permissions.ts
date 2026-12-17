@@ -178,6 +178,14 @@ const HARDCODED_ACCOUNT_ROLES: Record<string, UserRole> = {
   admin: "ADMIN",
 };
 
+export function normalizeRole(rawRole?: string | null, username?: string): UserRole {
+  const upper = (rawRole || "").trim().toUpperCase();
+  if (upper === "SUPER_DEV" || upper === "ADMIN" || upper === "REVIEWER" || upper === "DEVELOPER" || upper === "VIEWER") {
+    return upper as UserRole;
+  }
+  return username ? HARDCODED_ACCOUNT_ROLES[username.toLowerCase()] ?? "DEVELOPER" : "DEVELOPER";
+}
+
 export function getRoleForUsername(username: string): UserRole {
   return HARDCODED_ACCOUNT_ROLES[username.toLowerCase()] ?? "DEVELOPER";
 }

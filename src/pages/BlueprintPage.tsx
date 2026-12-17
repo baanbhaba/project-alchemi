@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { GitPullRequest, CircleCheckBig, Expand, Shrink, AlertCircle, MoveRight, Eye, Info, Sparkles } from "lucide-react";
+import { GitPullRequest, CircleCheckBig, Expand, Shrink, AlertCircle, MoveRight, Sparkles } from "lucide-react";
 import {
   getBlueprint,
   regenerateBlueprintWithNvidiaAI,
@@ -9,7 +9,11 @@ import {
   rejectBlueprintStep,
   updateBlueprintStep,
   approveAllBlueprintSteps,
+  getTransformedCode,
+  getProjectSourceCode,
+  saveTransformedCode,
 } from "../api/client";
+import { executeUnifiedMigration } from "../api/orchestrator";
 import { useAuthStore } from "../store/useAuthStore";
 import type { BlueprintStep } from "../types/contracts";
 import { Card } from "../components/common/Card";
@@ -19,7 +23,6 @@ import { StepEditModal } from "../components/blueprint/StepEditModal";
 import { ConfirmBulkApproveModal } from "../components/blueprint/ConfirmBulkApproveModal";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { ErrorState } from "../components/common/ErrorState";
-import { ApprovalWorkflowCard } from "../components/blueprint/ApprovalWorkflowCard";
 import { useUiStore } from "../store/useUiStore";
 
 export const BlueprintPage: React.FC = () => {
@@ -29,12 +32,10 @@ export const BlueprintPage: React.FC = () => {
   const queryClient = useQueryClient();
 
   const {
-    viewedSteps,
     expandedSteps,
     toggleStepExpanded,
     expandAllSteps,
     collapseAllSteps,
-    markAllStepsViewed,
   } = useUiStore();
 
   const [rejectModalStepId, setRejectModalStepId] = useState<string | null>(null);
@@ -65,9 +66,61 @@ export const BlueprintPage: React.FC = () => {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["blueprint", id] }),
   });
 
+  const transformAllMutation = useMutation({
+    mutationFn: async () => {
+      const projectId = id || "";
+      const srcMap = getProjectSourceCode(projectId);
+      const srcEntries = Object.entries(srcMap);
+
+      for (const step of sortedSteps) {
+        let stepJava = srcMap[step.file_or_module];
+        if (!stepJava && srcEntries.length > 0) {
+          const match = srcEntries.find(
+            ([k]) =>
+              k.toLowerCase().includes(step.file_or_module.toLowerCase()) ||
+              step.file_or_module.toLowerCase().includes(k.toLowerCase())
+          );
+          stepJava = match ? match[1] : srcEntries.map(([, v]) => v).join("\n\n");
+        }
+        if (!stepJava || !stepJava.trim()) {
+          throw new Error(`No Java source code available for step '${step.file_or_module}'.`);
+        }
+
+        const context = await executeUnifiedMigration(projectId, stepJava, {
+          fileName: step.file_or_module,
+          forceRegenerate: true,
+        });
+        if (context.generated_rust_source) {
+          saveTransformedCode(projectId, step.id, context.generated_rust_source);
+          await updateBlueprintStep(projectId, step.id, {
+            target_pattern: context.generated_rust_source,
+          }).catch(() => {});
+        }
+      }
+    },
+    onSuccess: () => {
+      expandAllSteps(sortedSteps.map((s) => s.id));
+      queryClient.invalidateQueries({ queryKey: ["blueprint", id] });
+      queryClient.invalidateQueries({ queryKey: ["readiness-score", id] });
+      queryClient.invalidateQueries({ queryKey: ["consensus-result", id] });
+      useUiStore.getState().addNotification("All steps transformed & verified", "success");
+    },
+    onError: (err) => {
+      useUiStore.getState().addNotification(
+        err instanceof Error ? err.message : "Bulk transformation failed",
+        "warning"
+      );
+    },
+  });
+
   const approveMutation = useMutation({
     mutationFn: (stepId: string) => approveBlueprintStep(id || "", stepId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["blueprint", id] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["blueprint", id] });
+      queryClient.invalidateQueries({ queryKey: ["readiness-score", id] });
+      queryClient.invalidateQueries({ queryKey: ["consensus-result", id] });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+    },
   });
 
   const rejectMutation = useMutation({
@@ -75,6 +128,9 @@ export const BlueprintPage: React.FC = () => {
       rejectBlueprintStep(id || "", stepId, reason),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["blueprint", id] });
+      queryClient.invalidateQueries({ queryKey: ["readiness-score", id] });
+      queryClient.invalidateQueries({ queryKey: ["consensus-result", id] });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
       setRejectModalStepId(null);
     },
   });
@@ -99,8 +155,11 @@ export const BlueprintPage: React.FC = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["blueprint", id] });
+      queryClient.invalidateQueries({ queryKey: ["readiness-score", id] });
+      queryClient.invalidateQueries({ queryKey: ["consensus-result", id] });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
       setIsConfirmBulkOpen(false);
-      navigate(`/projects/${id}/report`);
+      navigate(`/projects/${id}/readiness`);
     },
   });
 
@@ -132,10 +191,6 @@ export const BlueprintPage: React.FC = () => {
   }
   if (!blueprint) return null;
 
-  const projectViewedSteps = viewedSteps[id || ""] || [];
-  const allViewed = sortedSteps.every((s) => projectViewedSteps.includes(s.id));
-  const unviewedCount = sortedSteps.filter((s) => !projectViewedSteps.includes(s.id)).length;
-
   const approvedCount = sortedSteps.filter((s) => s.status === "approved").length;
   const rejectedCount = sortedSteps.filter((s) => s.status === "rejected").length;
   const pendingCount = sortedSteps.filter((s) => s.status === "pending").length;
@@ -143,44 +198,48 @@ export const BlueprintPage: React.FC = () => {
   const uniqueFilesCount = new Set(sortedSteps.map((s) => s.file_or_module)).size;
 
   const handleApproveAllClick = () => {
-    if (allViewed) {
-      setIsConfirmBulkOpen(true);
+    const allTransformed = sortedSteps.every(
+      (s) =>
+        Boolean(getTransformedCode(id || "", s.id)) ||
+        (Boolean(s.target_pattern) &&
+          !s.target_pattern.includes("ModuleHandler") &&
+          !s.target_pattern.includes("Click 'Transform Step'"))
+    );
+    if (!allTransformed) {
+      useUiStore.getState().addNotification("Run Transform All before approving all steps.", "warning");
+      return;
     }
-  };
-
-  const handleMarkAllAsViewed = () => {
-    const allStepIds = sortedSteps.map((s) => s.id);
-    markAllStepsViewed(id || "", allStepIds);
+    setIsConfirmBulkOpen(true);
   };
 
   return (
     <div className="space-y-6">
       {/* Regeneration active loading banner */}
       {regenerateMutation.isPending && (
-        <div className="p-4 rounded-lg bg-amber-50/80 dark:bg-zinc-900 border border-amber-500/40 space-y-3 shadow-lg">
+        <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3 shadow-lg">
           <div className="flex items-center justify-between text-xs font-mono">
-            <div className="flex items-center space-x-2 text-amber-600 dark:text-amber-400 font-bold">
-              <Sparkles className="w-4 h-4 animate-spin text-amber-500" />
+            <div className="flex items-center space-x-2 text-slate-900 dark:text-slate-100 font-bold">
+              <Sparkles className="w-4 h-4 animate-spin text-slate-900 dark:text-slate-100" />
               <span>Generating Fresh AI Blueprint with NVIDIA NIM...</span>
             </div>
-            <span className="text-[11px] text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/30">
+            <span className="text-[11px] text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
               SYNTHESIZING
             </span>
           </div>
           <div className="h-1.5 w-full bg-zinc-200 dark:bg-zinc-950 rounded-full overflow-hidden border border-zinc-300 dark:border-zinc-800">
-            <div className="h-full bg-gradient-to-r from-amber-500 via-amber-300 to-emerald-400 animate-[pulse_1s_ease-in-out_infinite]" />
+            <div className="h-full bg-slate-900 dark:bg-slate-100" />
           </div>
         </div>
       )}
 
       {/* Header Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 flex items-center space-x-2 font-mono">
-            <span>Blueprint Human Review</span>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            Blueprint Review
           </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 font-sans">
-            Review and approve individual transformation steps ordered by dependency prerequisites.
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Review and approve individual transformation steps.
           </p>
         </div>
 
@@ -189,59 +248,39 @@ export const BlueprintPage: React.FC = () => {
             <button
               onClick={() => regenerateMutation.mutate()}
               disabled={regenerateMutation.isPending}
-              className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs rounded shadow-sm flex items-center space-x-1.5 disabled:opacity-50"
+              className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 font-semibold text-xs rounded-lg flex items-center space-x-1.5 disabled:opacity-50 cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 animate-pulse" />
               <span>
                 {regenerateMutation.isPending
-                  ? "Generating Live AI Steps..."
-                  : "Generate AI Blueprint (NVIDIA NIM)"}
+                  ? "Generating..."
+                  : "Regenerate Blueprint"}
               </span>
             </button>
           )}
 
-          {!allViewed && (
-            <button
-              onClick={handleMarkAllAsViewed}
-              className="px-3 py-1.5 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs rounded border border-zinc-300 dark:border-zinc-700 flex items-center space-x-1.5"
-              title="Mark all steps as viewed to enable bulk approval"
-              data-testid="mark-all-viewed-btn"
-            >
-              <Eye className="w-3.5 h-3.5 text-amber-500" />
-              <span>Mark All Reviewed</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => transformAllMutation.mutate()}
+            disabled={transformAllMutation.isPending || sortedSteps.length === 0}
+            className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            <span>{transformAllMutation.isPending ? "Transforming..." : "Transform All"}</span>
+          </button>
 
           <button
             onClick={handleApproveAllClick}
-            disabled={!allViewed || sortedSteps.length === 0}
-            className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded text-xs font-bold transition-all ${
-              allViewed && sortedSteps.length > 0
-                ? "bg-amber-500 hover:bg-amber-600 text-black shadow-2xs"
-                : "bg-zinc-100 dark:bg-zinc-800 text-zinc-400 border border-zinc-200 dark:border-zinc-700 cursor-not-allowed"
+            disabled={sortedSteps.length === 0}
+            className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              sortedSteps.length > 0
+                ? "bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 cursor-pointer"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700 cursor-not-allowed"
             }`}
             data-testid="approve-all-btn"
           >
-            <span>Approve All & Execute</span>
+            <span>Approve All</span>
           </button>
         </div>
       </div>
-
-      {!allViewed && (
-        <div className="p-3 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded flex items-center space-x-2 text-zinc-700 dark:text-zinc-300 text-xs font-mono">
-          <Info className="w-4 h-4 text-amber-500 shrink-0" />
-          <span>
-            Review Required: You have <strong>{unviewedCount} unreviewed step(s)</strong>. Inspect each step to enable bulk approval.
-          </span>
-        </div>
-      )}
-
-      {/* Role-Based Governance Card */}
-      <ApprovalWorkflowCard
-        projectName={id || "Active Service"}
-        totalSteps={sortedSteps.length}
-        approvedSteps={approvedCount}
-      />
 
       {/* Metrics Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 font-mono text-xs">
@@ -264,9 +303,9 @@ export const BlueprintPage: React.FC = () => {
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded p-3 flex items-center justify-between">
           <div>
             <span className="text-[10px] text-zinc-400 uppercase block">Rejected</span>
-            <span className="text-lg font-bold text-amber-500">{rejectedCount}</span>
+            <span className="text-lg font-bold text-slate-900 dark:text-slate-100">{rejectedCount}</span>
           </div>
-          <AlertCircle className="w-5 h-5 text-amber-500" />
+          <AlertCircle className="w-5 h-5 text-slate-900 dark:text-slate-100" />
         </div>
 
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded p-3 flex items-center justify-between">
@@ -281,10 +320,14 @@ export const BlueprintPage: React.FC = () => {
 
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded p-3 flex items-center justify-between">
           <div>
-            <span className="text-[10px] text-zinc-400 uppercase block">Confidence Score</span>
-            <span className="text-lg font-bold text-amber-500">92%</span>
+            <span className="text-[10px] text-zinc-400 uppercase block">Approval Rate</span>
+            <span className="text-lg font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+              {sortedSteps.length > 0 ? Math.round((approvedCount / sortedSteps.length) * 100) : 0}%
+            </span>
           </div>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 border border-amber-500/30">HIGH</span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 tabular-nums">
+            {approvedCount}/{sortedSteps.length}
+          </span>
         </div>
       </div>
 
@@ -336,16 +379,13 @@ export const BlueprintPage: React.FC = () => {
         </div>
       </Card>
 
-      <div className="pt-6 border-t-2 border-[#181c24] dark:border-[#30363d] flex justify-between items-center font-mono">
-        <span className="text-xs text-zinc-500">Step 1 of 5: Blueprint Review Complete</span>
+      <div className="pt-6 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center font-mono">
+        <span className="text-xs text-slate-500">Step 3 of 5: Blueprint & Transform</span>
         <button
-          onClick={() => {
-            sessionStorage.setItem("ema_unlocked_core-audit", "true");
-            navigate(`/projects/${id}/core-audit`);
-          }}
-          className="inline-flex items-center space-x-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black border-2 border-[#181c24] dark:border-[#30363d] shadow-[2px_2px_0px_#181c24] dark:shadow-[2px_2px_0px_#010409] active:translate-x-0.5 active:translate-y-0.5 font-bold text-xs rounded-xs transition-all cursor-pointer"
+          onClick={() => navigate(`/projects/${id}/readiness`)}
+          className="inline-flex items-center space-x-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 font-semibold text-xs rounded-lg transition-colors cursor-pointer"
         >
-          <span>Proceed & Unlock Core Audit</span>
+          <span>Proceed to Readiness</span>
           <MoveRight className="w-3.5 h-3.5 stroke-[2.5]" />
         </button>
       </div>

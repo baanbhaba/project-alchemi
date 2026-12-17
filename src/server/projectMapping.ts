@@ -25,7 +25,7 @@ export function mapProjectToSummary(project: any) {
     last_updated: project.updatedAt
       ? new Date(project.updatedAt).toISOString()
       : new Date().toISOString(),
-    java_from: project.java_from || "Java 8",
-    java_to: project.java_to || "Java 21",
+    java_from: project.java_from || "Java",
+    java_to: project.java_to || "Rust",
   };
 }

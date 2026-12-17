@@ -1,11 +1,11 @@
 import React, { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { X, MonitorPlay, Layers, Bolt, BarChart3, GitPullRequest, FileCheck2, SlidersHorizontal, CircuitBoard, Cable, Sun, Moon, BadgeCheck, LogOut, ChevronDown, FolderGit, CloudDownload, FileTerminal, RefreshCcw, Sparkles, Lock } from "lucide-react";
+import { X, MonitorPlay, Layers, Bolt, BarChart3, GitPullRequest, FileCheck2, FlaskConical, SlidersHorizontal, CircuitBoard, Cable, Sun, Moon, BadgeCheck, LogOut, ChevronDown, FolderGit, CloudDownload, FileTerminal, RefreshCcw, Sparkles, Lock } from "lucide-react";
 import { useUiStore } from "../../store/useUiStore";
 import { useAuthStore } from "../../store/useAuthStore";
 import { getProjects, getBlueprint, getProjectDetails } from "../../api/client";
-import { downloadCombinedRustProject, downloadCargoToml } from "../../utils/exportRustCode";
+import { downloadCombinedRustProject, downloadCargoToml, downloadRustCrateZip } from "../../utils/exportRustCode";
 
 export const HamburgerDrawer: React.FC = () => {
   const location = useLocation();
@@ -44,6 +44,7 @@ export const HamburgerDrawer: React.FC = () => {
       else if (location.pathname.includes("/readiness")) subPage = "readiness";
       else if (location.pathname.includes("/blueprint")) subPage = "blueprint";
       else if (location.pathname.includes("/report")) subPage = "report";
+      else if (location.pathname.includes("/testing")) subPage = "testing";
 
       navigate(`/projects/${targetId}/${subPage}`);
       setHamburgerOpen(false);
@@ -54,16 +55,25 @@ export const HamburgerDrawer: React.FC = () => {
     setIsExporting(true);
     try {
       const blueprint = await getBlueprint(selectedProjectId);
-      downloadCombinedRustProject(selectedProjectId, selectedProject?.name || selectedProjectId, blueprint.steps || []);
+      await downloadRustCrateZip(
+        selectedProjectId,
+        selectedProject?.name || selectedProjectId,
+        blueprint.steps || []
+      );
     } catch {
-      console.warn("Failed to download Rust code; fallback export.");
+      try {
+        const blueprint = await getBlueprint(selectedProjectId);
+        await downloadCombinedRustProject(selectedProjectId, selectedProject?.name || selectedProjectId, blueprint.steps || []);
+      } catch {
+        console.warn("Failed to download Rust code; fallback export.");
+      }
     } finally {
       setIsExporting(false);
     }
   };
 
   const handleDownloadCargoToml = () => {
-    downloadCargoToml(selectedProject?.name || selectedProjectId);
+    downloadCargoToml(selectedProject?.name || selectedProjectId, [], selectedProjectId);
   };
 
   const handleResyncAnalysis = () => {
@@ -84,6 +94,7 @@ export const HamburgerDrawer: React.FC = () => {
     { label: "Impact & Blast Radius", path: `/projects/${selectedProjectId}/impact-audit`, icon: Bolt },
     { label: "Readiness & Consensus", path: `/projects/${selectedProjectId}/readiness`, icon: BarChart3 },
     { label: "Migration Report", path: `/projects/${selectedProjectId}/report`, icon: FileCheck2 },
+    { label: "Rust Testing", path: `/projects/${selectedProjectId}/testing`, icon: FlaskConical },
   ];
 
   const primaryNavItems = [
@@ -94,65 +105,66 @@ export const HamburgerDrawer: React.FC = () => {
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end font-mono">
+    <div className="fixed inset-0 z-50 flex justify-end font-sans">
       <div
-        className="fixed inset-0 bg-[#231917]/70 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px] transition-opacity"
         onClick={() => setHamburgerOpen(false)}
       ></div>
 
-      <div className="relative w-full max-w-sm bg-[#fdf8f0] dark:bg-[#181211] text-[#231917] dark:text-[#fdf8f0] border-l-2 border-[#231917] dark:border-[#f4a300] h-full flex flex-col justify-between z-10 shadow-[6px_0px_0px_#231917] p-5 overflow-y-auto transition-colors">
+      <div className="relative w-full max-w-sm bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 border-l border-slate-200 dark:border-slate-800 h-full flex flex-col justify-between z-10 p-5 overflow-y-auto transition-colors">
         <div className="space-y-6">
-          <div className="flex items-center justify-between pb-4 border-b-2 border-[#231917] dark:border-[#f4a300]">
-            <div className="flex items-center space-x-2">
-              <div className="p-1 bg-[#f4a300] border-2 border-[#231917] shadow-[2px_2px_0px_#231917]">
-                <img src="/cpu.png" alt="ALCHEMI Logo" className="w-5 h-5 object-cover" />
+          <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex items-center space-x-2.5">
+              <div className="p-1.5 rounded-lg bg-indigo-600 text-white">
+                <img src="/cpu.png" alt="ALCHEMI Logo" className="w-5 h-5 object-cover rounded-xs" />
               </div>
-              <span className="font-display text-lg text-[#231917] dark:text-[#fdf8f0] tracking-wider">
-                NAVIGATION MENU
+              <span className="font-semibold text-base text-slate-900 dark:text-slate-100 tracking-tight">
+                Navigation
               </span>
             </div>
 
             <button
               onClick={() => setHamburgerOpen(false)}
-              className="p-1.5 bg-[#fff8f6] dark:bg-[#231917] border-2 border-[#231917] dark:border-[#f4a300] shadow-[2px_2px_0px_#231917] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none transition-all text-[#231917] dark:text-[#fdf8f0]"
+              className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors text-slate-600 dark:text-slate-300 cursor-pointer"
+              aria-label="Close navigation menu"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {/* Theme Switcher */}
-          <div className="bg-[#fff8f6] dark:bg-[#231917] border-2 border-[#231917] dark:border-[#f4a300] p-3 space-y-2 shadow-[3px_3px_0px_#231917]">
+          <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#5c4a45] dark:text-[#dcc0ba] uppercase text-[10px] font-black tracking-wider">
-                THEME MODE
+              <span className="text-slate-500 dark:text-slate-400 uppercase text-[10px] font-semibold tracking-wider">
+                Theme Mode
               </span>
-              <span className="text-[#f4a300] text-[11px] font-black bg-[#231917] dark:bg-[#f4a300] dark:text-[#231917] px-1.5 py-0.5 border border-[#231917]">
-                {isDarkMode ? "DARK WARM" : "WARM CREAM"}
+              <span className="text-slate-700 dark:text-slate-200 text-[10px] font-semibold bg-slate-200/80 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700">
+                {isDarkMode ? "DARK" : "LIGHT"}
               </span>
             </div>
 
             <button
               onClick={toggleDarkMode}
-              className="w-full flex items-center justify-between p-2 bg-[#fdf8f0] dark:bg-[#181211] border-2 border-[#231917] dark:border-[#f4a300] shadow-[2px_2px_0px_#231917] hover:bg-[#f4a300] hover:text-[#231917] transition-all text-xs font-bold"
+              className="w-full flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
             >
               <div className="flex items-center space-x-2">
                 {isDarkMode ? (
-                  <Moon className="w-4 h-4 text-[#f4a300]" />
+                  <Moon className="w-4 h-4 text-indigo-400" />
                 ) : (
-                  <Sun className="w-4 h-4 text-[#f4a300]" />
+                  <Sun className="w-4 h-4 text-indigo-600" />
                 )}
                 <span>{isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}</span>
               </div>
-              <span className="text-[10px] px-2 py-0.5 bg-[#f4a300] text-[#231917] border border-[#231917] font-black">
-                TOGGLE
+              <span className="text-[10px] px-2 py-0.5 rounded bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-semibold">
+                Toggle
               </span>
             </button>
           </div>
 
           {/* Active Project Selector */}
-          <div className="bg-[#fff8f6] dark:bg-[#231917] border-2 border-[#231917] dark:border-[#f4a300] p-3 space-y-2 shadow-[3px_3px_0px_#231917]">
+          <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#9b3f27] dark:text-[#f4a300] uppercase text-[10px] font-black tracking-wider flex items-center space-x-1">
+              <span className="text-slate-500 dark:text-slate-400 uppercase text-[10px] font-semibold tracking-wider flex items-center space-x-1">
                 <FolderGit className="w-3.5 h-3.5" />
                 <span>Active Project</span>
               </span>
@@ -161,21 +173,21 @@ export const HamburgerDrawer: React.FC = () => {
               <select
                 value={selectedProjectId}
                 onChange={handleProjectSelect}
-                className="w-full bg-[#fdf8f0] dark:bg-[#181211] border-2 border-[#231917] dark:border-[#f4a300] px-2.5 py-1.5 text-xs text-[#231917] dark:text-[#fdf8f0] font-mono font-bold focus:outline-none appearance-none cursor-pointer pr-6 shadow-[1px_1px_0px_#231917]"
+                className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 font-medium focus:outline-none appearance-none cursor-pointer pr-6"
               >
                 {activeProjects.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-[#fdf8f0] dark:bg-[#231917] text-[#231917] dark:text-[#fdf8f0]">
+                  <option key={p.id} value={p.id} className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
                     {p.name}
                   </option>
                 ))}
               </select>
-              <ChevronDown className="w-3.5 h-3.5 text-[#231917] dark:text-[#f4a300] absolute right-2 top-2.5 pointer-events-none" />
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
             </div>
           </div>
 
           {/* Streamlined Project Pipeline Menu */}
           <div className="space-y-1">
-            <span className="text-[10px] text-[#9b3f27] dark:text-[#f4a300] uppercase tracking-widest block px-2 mb-1 font-black">
+            <span className="text-[10px] text-slate-400 dark:text-slate-500 uppercase tracking-wider block px-2 mb-1 font-semibold">
               Analysis Pipeline
             </span>
             {projectNavItems.map((item) => {
@@ -195,7 +207,7 @@ export const HamburgerDrawer: React.FC = () => {
                         "warning"
                       )
                     }
-                    className="w-full flex items-center justify-between px-3 py-2 text-xs text-[#88726c] dark:text-[#5c4a45] opacity-60 cursor-not-allowed text-left font-mono border border-dashed border-[#88726c]/40 bg-transparent"
+                    className="w-full flex items-center justify-between px-3 py-2 text-xs text-slate-400 dark:text-slate-500 opacity-60 cursor-not-allowed text-left font-mono border border-dashed border-slate-300 dark:border-slate-700 rounded-lg bg-transparent"
                   >
                     <div className="flex items-center space-x-2.5">
                       <Icon className="w-4 h-4 shrink-0 opacity-40" />
@@ -211,13 +223,13 @@ export const HamburgerDrawer: React.FC = () => {
                   key={item.path}
                   to={item.path}
                   onClick={() => setHamburgerOpen(false)}
-                  className={`flex items-center space-x-2.5 px-3 py-2 border-2 text-xs font-bold transition-all ${
+                  className={`flex items-center space-x-2.5 px-3 py-2 border rounded-lg text-xs font-medium transition-colors ${
                     isActive
-                      ? "bg-[#f4a300] text-[#231917] border-[#231917] shadow-[2px_2px_0px_#231917]"
-                      : "border-transparent text-[#231917] dark:text-[#fdf8f0] hover:bg-[#fff8f6] dark:hover:bg-[#231917] hover:border-[#231917] hover:shadow-[2px_2px_0px_#231917]"
+                      ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100"
+                      : "border-transparent text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0 text-[#9b3f27] dark:text-[#f4a300]" />
+                  <Icon className="w-4 h-4 shrink-0" />
                   <span>{item.label}</span>
                 </Link>
               );
@@ -225,45 +237,45 @@ export const HamburgerDrawer: React.FC = () => {
           </div>
 
           {/* Sidebar Downloads & Code Utilities */}
-          <div className="space-y-1.5 pt-3 border-t-2 border-[#231917] dark:border-[#f4a300]">
-            <span className="text-[10px] text-[#9b3f27] dark:text-[#f4a300] uppercase tracking-widest block px-2 mb-1 font-black flex items-center justify-between">
+          <div className="space-y-1.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <span className="text-[10px] text-slate-400 dark:text-slate-500 uppercase tracking-wider block px-2 mb-1 font-semibold flex items-center justify-between">
               <span>Exports & Downloads</span>
-              <Sparkles className="w-3.5 h-3.5 text-[#f4a300]" />
+              <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
             </span>
 
             <button
               type="button"
               onClick={handleDownloadRustCode}
               disabled={isExporting}
-              className="w-full flex items-center space-x-2.5 px-3 py-2 text-xs font-bold text-[#231917] dark:text-[#fdf8f0] bg-[#fff8f6] dark:bg-[#231917] border-2 border-[#231917] dark:border-[#f4a300] shadow-[2px_2px_0px_#231917] hover:bg-[#f4a300] hover:text-[#231917] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none transition-all cursor-pointer text-left"
+              className="w-full flex items-center space-x-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left"
             >
-              <FileTerminal className="w-4 h-4 shrink-0 text-[#9b3f27] dark:text-[#f4a300]" />
-              <span>Download Rust Code (.rs)</span>
+              <FileTerminal className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+              <span>Download Rust Crate (.zip)</span>
             </button>
 
             <button
               type="button"
               onClick={handleDownloadCargoToml}
-              className="w-full flex items-center space-x-2.5 px-3 py-2 text-xs font-bold text-[#231917] dark:text-[#fdf8f0] bg-[#fff8f6] dark:bg-[#231917] border-2 border-[#231917] dark:border-[#f4a300] shadow-[2px_2px_0px_#231917] hover:bg-[#d4a017] hover:text-[#231917] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none transition-all cursor-pointer text-left"
+              className="w-full flex items-center space-x-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left"
             >
-              <CloudDownload className="w-4 h-4 shrink-0 text-[#9b3f27] dark:text-[#f4a300]" />
+              <CloudDownload className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
               <span>Download Cargo.toml</span>
             </button>
 
             <button
               type="button"
               onClick={handleResyncAnalysis}
-              className="w-full flex items-center space-x-2.5 px-3 py-2 text-xs font-bold text-[#231917] dark:text-[#fdf8f0] bg-[#fff8f6] dark:bg-[#231917] border-2 border-[#231917] dark:border-[#f4a300] shadow-[2px_2px_0px_#231917] hover:bg-[#a43152] hover:text-white active:translate-x-0.5 active:translate-y-0.5 active:shadow-none transition-all cursor-pointer text-left"
+              className="w-full flex items-center space-x-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left"
             >
-              <RefreshCcw className="w-4 h-4 shrink-0 text-[#9b3f27] dark:text-[#f4a300]" />
+              <RefreshCcw className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
               <span>Re-Sync Analysis</span>
             </button>
           </div>
 
           {/* Global Enterprise Nav */}
-          <div className="space-y-1 pt-3 border-t-2 border-[#231917] dark:border-[#f4a300]">
-            <span className="text-[10px] text-[#9b3f27] dark:text-[#f4a300] uppercase tracking-widest block px-2 mb-1 font-black">
-              Settings & Admin
+          <div className="space-y-1 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <span className="text-[10px] text-slate-400 dark:text-slate-500 uppercase tracking-wider block px-2 mb-1 font-semibold">
+              System
             </span>
             {primaryNavItems.map((item) => {
               const Icon = item.icon;
@@ -273,13 +285,13 @@ export const HamburgerDrawer: React.FC = () => {
                   key={item.path}
                   to={item.path}
                   onClick={() => setHamburgerOpen(false)}
-                  className={`flex items-center space-x-2.5 px-3 py-2 border-2 text-xs font-bold transition-all ${
+                  className={`flex items-center space-x-2.5 px-3 py-2 border rounded-lg text-xs font-medium transition-colors ${
                     isActive
-                      ? "bg-[#f4a300] text-[#231917] border-[#231917] shadow-[2px_2px_0px_#231917]"
-                      : "border-transparent text-[#231917] dark:text-[#fdf8f0] hover:bg-[#fff8f6] dark:hover:bg-[#231917] hover:border-[#231917] hover:shadow-[2px_2px_0px_#231917]"
+                      ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100"
+                      : "border-transparent text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0 text-[#9b3f27] dark:text-[#f4a300]" />
+                  <Icon className="w-4 h-4 shrink-0" />
                   <span>{item.label}</span>
                 </Link>
               );
@@ -288,18 +300,18 @@ export const HamburgerDrawer: React.FC = () => {
         </div>
 
         {/* User Footer */}
-        <div className="pt-4 border-t-2 border-[#231917] dark:border-[#f4a300] space-y-3">
-          <div className="flex items-center justify-between bg-[#fff8f6] dark:bg-[#231917] p-2.5 border-2 border-[#231917] dark:border-[#f4a300] shadow-[2px_2px_0px_#231917]">
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-900/60 p-2.5 border border-slate-200 dark:border-slate-800 rounded-lg">
             <div className="flex items-center space-x-3">
-              <div className="w-8 h-8 bg-[#f4a300] border-2 border-[#231917] flex items-center justify-center font-bold text-[#231917] text-xs">
+              <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-slate-100 flex items-center justify-center font-semibold text-white dark:text-slate-900 text-xs">
                 {username ? username.substring(0, 2).toUpperCase() : "AD"}
               </div>
               <div className="flex-1 min-w-0">
-                <span className="text-xs font-black text-[#231917] dark:text-[#fdf8f0] block truncate">
+                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 block truncate">
                   {username || "admin"}
                 </span>
-                <div className="flex items-center space-x-1 text-[10px] text-[#5c4a45] dark:text-[#dcc0ba]">
-                  <BadgeCheck className="w-3 h-3 text-[#f4a300] shrink-0" />
+                <div className="flex items-center space-x-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  <BadgeCheck className="w-3 h-3 text-emerald-500 shrink-0" />
                   <span>Engine Active</span>
                 </div>
               </div>
@@ -310,13 +322,13 @@ export const HamburgerDrawer: React.FC = () => {
                 logout();
                 setHamburgerOpen(false);
               }}
-              className="p-1.5 bg-[#a43152] text-white border-2 border-[#231917] shadow-[2px_2px_0px_#231917] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none transition-all"
+              className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer"
               title="Logout"
             >
               <LogOut className="w-4 h-4" />
             </button>
           </div>
-          <p className="text-[10px] text-[#5c4a45] dark:text-[#dcc0ba] text-center font-bold">
+          <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center font-medium">
             ALCHEMI Pipeline • Java → Rust Transformation Engine
           </p>
         </div>

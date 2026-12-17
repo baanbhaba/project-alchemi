@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { calculateDynamicReadinessScore, calculateDynamicConsensus } from "../api/project";
+import {
+  calculateDynamicReadinessScore,
+  calculateDynamicConsensus,
+} from "../api/project";
 import { getMigrationReport } from "../api/report";
 import type { CoreAudit, ImpactAudit, Blueprint } from "../types/contracts";
 
@@ -83,5 +86,51 @@ describe("Dynamic Readiness & Consensus Engine", () => {
     expect(report.entries.length).toBeGreaterThan(0);
     expect(report.rollback_plan).toContain("proj-custom-test");
     expect(report.rollback_plan).toContain("Rollback Plan");
+  });
+
+  it("avoids false Axum/SQLx claims on domain libraries and elevates score/confidence when Cargo test evidence passes", () => {
+    const domainCore: CoreAudit = {
+      architecture_summary: "Static AST audit for TaxCalculator",
+      detected_stack: [{ technology: "Java", version: "1.8.0", status: "eol" }],
+      deprecated_usages: [],
+      dependency_graph: { nodes: ["TaxCalculator"], edges: [] },
+      diagrams: [],
+      confidence: 0.91,
+    };
+    const domainImpact: ImpactAudit = {
+      api_surface: [
+        { endpoint_or_interface: "TaxCalculator::compute(double amount)", consumers: ["Local Callers"], breaking_change_risk: "low" },
+      ],
+      database_impacts: [
+        { component: "In-Memory / State Store", risk: "low", notes: "Owned collections only" },
+      ],
+      config_impacts: [{ component: "Env", risk: "low", notes: "Defaults" }],
+      dependency_risks: [],
+      blast_radius: [{ change: "Core struct migration", affected_files: ["TaxCalculator.java"], severity: "low" }],
+      confidence: 0.89,
+    };
+
+    const unverifiedConsensus = calculateDynamicConsensus(domainCore, domainImpact, "TaxCalculator.java");
+    expect(unverifiedConsensus.conflicts[0].core_position).not.toContain("Axum");
+    expect(unverifiedConsensus.conflicts.some((c) => c.core_position.includes("SQLx"))).toBe(false);
+
+    const scoreNoCargo = calculateDynamicReadinessScore(domainCore, domainImpact, mockBlueprint, {
+      cargoSuccess: false,
+      transpileErrors: 1,
+    });
+    const scoreWithCargo = calculateDynamicReadinessScore(domainCore, domainImpact, mockBlueprint, {
+      cargoSuccess: true,
+      cargoTestsPassed: 4,
+      cargoTestsTotal: 4,
+      transpileErrors: 0,
+      moduleCount: 3,
+      resolvedConflictsCount: unverifiedConsensus.conflicts.length,
+      totalConflictsCount: unverifiedConsensus.conflicts.length,
+    });
+
+    expect(scoreNoCargo.gate_status).toBe("blocked");
+    expect(scoreWithCargo.overall).toBeGreaterThan(scoreNoCargo.overall);
+    expect(scoreWithCargo.gate_status).toBe("ready");
+    expect(scoreWithCargo.dimension_notes?.migration_feasibility).toContain("cargo verified");
   });
 });
