@@ -175,6 +175,7 @@ const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
  */
 const HARDCODED_ACCOUNT_ROLES: Record<string, UserRole> = {
   baanbhaba: "SUPER_DEV",
+  baan: "SUPER_DEV",
   admin: "ADMIN",
 };
 

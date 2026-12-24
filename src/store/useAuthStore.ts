@@ -10,7 +10,12 @@ export const AIMLAPI_BASE_URL = "https://api.aimlapi.com/v1";
 
 function isLocalDemoAuthEnabled(): boolean {
   const metaEnv = (typeof import.meta !== "undefined" ? (import.meta as any).env : undefined) || {};
-  return Boolean(metaEnv.DEV || metaEnv.MODE === "test" || metaEnv.VITE_ALLOW_DEMO_AUTH === "true");
+  const isDesktopRuntime =
+    typeof window !== "undefined" &&
+    (window.location?.protocol === "file:" || Boolean((window as any).electronAPI));
+  return Boolean(
+    metaEnv.DEV || metaEnv.MODE === "test" || metaEnv.VITE_ALLOW_DEMO_AUTH === "true" || isDesktopRuntime
+  );
 }
 
 interface AuthState {
@@ -43,19 +48,21 @@ export const useAuthStore = create<AuthState>()(
         if (!cleanUser || !cleanPass) return false;
 
         if (isLocalDemoAuthEnabled()) {
-          if (cleanUser.toLowerCase() === "baanbhaba" && cleanPass === "baanbhaba") {
-            setAuthSession("baanbhaba-dev-session-active", "baanbhaba");
+          const lowerUser = cleanUser.toLowerCase();
+          if ((lowerUser === "baanbhaba" || lowerUser === "baan") && cleanPass === "baanbhaba") {
+            const devUsername = lowerUser === "baan" ? "baan" : "baanbhaba";
+            setAuthSession(`${devUsername}-dev-session-active`, devUsername);
             set({
               isAuthenticated: true,
-              username: "baanbhaba",
+              username: devUsername,
               role: "SUPER_DEV",
               isDevMode: true,
               devApiKey: "",
               devBaseUrl: DEFAULT_NVIDIA_BASE_URL,
-              token: "baanbhaba-dev-session-active",
+              token: `${devUsername}-dev-session-active`,
             });
-            setCorrelationId("baanbhaba-dev");
-            logger.info("auth", "Dev user baanbhaba authenticated (local/dev mode)");
+            setCorrelationId(`${devUsername}-dev`);
+            logger.info("auth", `Dev user ${devUsername} authenticated (local/dev mode)`);
             return true;
           }
 
